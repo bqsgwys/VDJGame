@@ -1,0 +1,10 @@
+/build*/
+/dist/
+/.venv/
+/.vs/
+/third_party/vdj_sdk/vdjPlugin8.h
+__pycache__/
+*.pyc
+*.user
+*.log
+.env*

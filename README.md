@@ -1,0 +1,123 @@
+# VdjGameBridge
+
+Windows x64 的 VirtualDJ 8 自启插件。它直接调用插件 SDK，向同机游戏推送曲目和进度，可接收反向 VDJScript。安装包带一个可运行的验证后端，无需 Network Control、额外的 VC++ 运行库或现场安装 Python。
+
+## 现场安装
+
+1. [下载 Windows x64 分发包](releases/VdjGameBridge-1.0.0-win-x64.zip)，完整解压，先退出 VirtualDJ。
+2. 双击解压目录内的 **install.bat**。安装成功后打开 VirtualDJ。
+3. 使用随包的验证后端时，访问 [本机监视页面](http://127.0.0.1:19529/)，播放曲目并检查歌名、BPM 和进度。**页面的测试按钮会尝试播放采样 1，可能出声。请在演出前测试。**
+4. 退出 VirtualDJ 时后端也会关闭。卸载时先退出 VirtualDJ，再双击 **uninstall.bat**。
+
+安装和卸载只需当前用户对插件目录有写入权限。脚本依次检查 `%LOCALAPPDATA%\VirtualDJ\Plugins64`、`%USERPROFILE%\Documents\VirtualDJ\Plugins64` 和注册表中的 VirtualDJ `HomeFolder`。找到后将 DLL、INI 和整个 `backend\` 放在 `Plugins64\AutoStart\` 下。首次安装遇到同名文件会停止。升级会保留通过设置窗口修改过的 INI。卸载依据安装清单和哈希清理文件，修改过的 INI 会备份为 `VdjGameBridge.ini.时间戳.bak`，其他插件、游戏存档与日志保留。
+
+如需指定非默认数据目录，可用 `install.bat -HomeFolder "D:\VirtualDJ"`，卸载时使用同一参数。路径指向包含 `Plugins64` 的数据目录。
+
+## 在 VirtualDJ 中配置
+
+先还原 VirtualDJ 主窗口，打开 **Master 效果列表 → AutoStart → VdjGameBridge 旁的齿轮**。也可以将以下 [VDJScript 动作](https://virtualdj.com/manuals/virtualdj/appendix/vdjscriptverbs.html) 用于自定义按钮。
+
+```text
+deck master effect_show_gui 'VdjGameBridge' on
+```
+
+VirtualDJ 8.5 在后台启动后，首次脚本请求有时只会初始化窗口。若未显示，请单独执行一次 `deck master effect_show_gui 'VdjGameBridge' off`，稍等一秒，再执行上面的 `on`。已打开后可直接使用窗口里的关闭按钮。
+
+![VirtualDJ 内的 VdjGameBridge 设置窗口](docs/settings.png)
+
+- **保存并重启后端** 校验输入，原子替换 DLL 旁的 UTF-8 INI，在后台关闭旧服务并应用新设置。目标文件不存在或新端口冲突时会提示。若启动阶段检测到进程失败，会恢复旧 INI 并尝试重新启动原服务。
+- **仅重启后端** 使用已生效的配置，保留窗口里的未保存输入。可用它解除连续崩溃后的暂停。
+- **还原输入** 从当前运行配置重新填入表单。右上角显示受管后端的 PID。切换服务期间 VirtualDJ 可继续运行，游戏状态流会短暂中断。
+- 手动编辑 INI 时请先退出 VirtualDJ。界面保存会重写支持的字段，手写注释和未知键不会保留。调试时可参考 [完整模板](packaging/VdjGameBridge.ini.template)。
+
+| 选项 | 默认值 | 说明 |
+| --- | --- | --- |
+| 后端程序、工作目录 | `backend\game_server.exe`、`backend` | 相对路径以 DLL 所在目录为基准，支持绝对路径、中文及空格。路径不带引号，启动参数单独填 |
+| 自动启动、隐藏窗口、异常重启 | 均开启 | 设置 `[backend] enabled=0` 可连接外部启动的服务 |
+| 退出等待 | 1500 ms | 0–30000 ms，超时后回收进程树 |
+| 目标碟机 | `master` | 也可选择 `1` 或 `2` |
+| 轮询、心跳 | 200、1000 ms | 轮询范围 10–60000，心跳范围 10–600000。字段变化立即推送，间隔内可补发最近状态 |
+| 状态推送、反向指令 | UDP 19527、19528 | 仅 IPv4 回环，端口范围 1–65535。启用反向控制时两个端口须不同 |
+| 日志 | `%LOCALAPPDATA%\VdjGameBridge\logs` | `bridge.log` 记录插件事件与命令，`backend.log` 合并子进程输出和错误。每个文件限制 1 MiB，另保留一份轮转文件 |
+
+**仅在可信电脑开启反向控制。** 本机其他进程也可以向指令端口发送 VDJScript。仅需显示状态时，取消“接收 VDJScript”并保存。状态包包含本机曲目完整路径。仅将后端可执行文件替换为可信程序。
+
+## 接入真实小游戏
+
+将游戏后端和运行资源整理为独立目录，入口放在目录根部并命名为 `game_server.exe`。Go 单文件程序可单独放入。PyInstaller 的 onedir 产物须连同 `_internal` 等依赖一起放入。不要放入开发环境文件、凭据或源码仓库。
+
+**推荐重新打包。** 下面的参数会跳过验证后端的冻结步骤，用指定目录组装新 ZIP。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\pack_release.ps1 -BackendDir "D:\GameBuild\runtime"
+```
+
+**直接替换已有分发目录。** 将 `dist\VdjGameBridge_Release\backend\` 整个目录换成上述运行目录。检查 `VdjGameBridge.ini` 的 `exe_path`、`workdir` 和 `args`，然后完整重新压缩 `VdjGameBridge_Release` 文件夹。直接替换不会修改原 ZIP。更新已安装的后端时，关闭 VDJ 后再用新包安装。
+
+后端应长期保持前台进程运行，不要在派生工作进程后立即退出。插件会隐藏控制台。验证后端会从上一级 INI 读取 UDP 端口。自研后端也应读取相同设置或使用匹配的命令行参数。
+
+| 方向 | 数据与处理 |
+| --- | --- |
+| 插件 → 游戏 | 在 `127.0.0.1:19527` 接收，每个 UDP 数据报是一条 UTF-8 JSON。展示字段变化和心跳都发送完整状态 |
+| 游戏 → 插件 | 发往 `127.0.0.1:19528`，纯文本或单字段 JSON，如 `{"cmd":"sampler_play 1"}`。数据报最多 512 字节，不允许内嵌控制字符 |
+| 关闭 | 收到 `{"type":"vdj_shutdown"}` 后立即停止服务、释放端口并退出。受管进程超时会被终止 |
+
+```json
+{
+  "type": "track_state",
+  "ts_ms": 1735531200000,
+  "deck": "master",
+  "playing": true,
+  "position": 0.342,
+  "title": "测试 🎧",
+  "artist": "Bridge Probe",
+  "bpm": "165.00",
+  "elapsed": "1:02.0",
+  "remain": "1:58.0",
+  "filepath": "D:\\Music\\测试 🎧.mp3"
+}
+```
+
+`ts_ms` 是 Unix 毫秒时间戳，`position` 在 0 到 1 之间。BPM、时间和路径保留宿主提供的字符串，空碟机时可为空。UDP 无送达确认，页面的发送提示只表示已发出。验证页面的 HTTP 端口默认 19529，可用后端参数 `--http-port 19530` 修改。替换验证后端后，是否提供 HTTP 页面由游戏决定。
+
+## 构建与验证
+
+需要 Windows 10/11 x64、支持 C++20 的 MSVC、Windows SDK 和 CMake 3.21 或更高版本。Visual Studio 2026 请用配套 CMake。勾选“使用 C++ 的桌面开发”和 CMake 工具。DLL 和核心库采用静态运行时，Release 使用 `/MT`，Debug 使用 `/MTd`。
+
+**一键构建** 请先退出 VirtualDJ，以免占用单实例锁。打包脚本可从 Visual Studio Build Tools 定位 CMake，并按 [SDK 说明](third_party/vdj_sdk/README.md) 获取官方头文件。默认验证包另需 x64 Python 3.9+ 和 PyInstaller 6.x，脚本会在项目内的 `.venv` 准备打包工具。首次下载 SDK 或依赖需要联网。可用 `-Python` 传入已有 PyInstaller 的解释器。
+
+1.0.0 分发包采用 Visual Studio Build Tools 2026、MSVC 19.52、Windows SDK 10.0.26100、CMake 4.3.1、Python 3.11 和 PyInstaller 6.22.3 构建。[验证记录](docs/verification.md) 列出实机和自动化测试的范围。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\pack_release.ps1
+```
+
+产物为 `dist\VdjGameBridge_Release\` 和 `dist\VdjGameBridge_Release.zip`。重新运行会替换这两处生成物。默认打包会运行 CTest，检查 DLL 的机器类型、导出和动态运行库依赖，验证冻结后的 EXE，再在独立测试目录运行安装、升级、卸载和重装。
+
+**无需 SDK** 可在 x64 开发者 PowerShell 中运行核心测试。
+
+```powershell
+cmake -S . -B build/core -A x64 -DVDJ_BUILD_PLUGIN=OFF -DBUILD_TESTING=ON
+cmake --build build/core --config Release
+ctest --test-dir build/core -C Release --output-on-failure
+```
+
+**插件与测试宿主** 直接使用 [官方 SDK v8](https://virtualdj.com/wiki/Developers.html) 的头文件。插件目标开启且缺少头文件时，CMake 将给出放置路径。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\get_sdk.ps1
+cmake -S . -B build/release -A x64 -DVDJ_BUILD_PLUGIN=ON -DBUILD_TESTING=ON
+cmake --build build/release --config Release
+ctest --test-dir build/release -C Release --output-on-failure
+dumpbin /exports /dependents build\release\Release\VdjGameBridge.dll
+```
+
+核心测试覆盖 INI 与写入回滚、UTF-8、JSON、UDP、日志轮转、互斥、正常退出、超时强杀、宿主崩溃时的进程树和端口回收、连续失败退避。SDK 测试通过 `LoadLibraryW` 加载真实 DLL 并实现宿主回调，测试状态、反向命令、设置窗口、热重启和回滚。发现 Python 3.9+ 时还会运行标准库后端测试。也可以单独运行 `python mock_backend/server.py` 和 `python tests/mock_test.py`。
+
+## 运行边界与排查
+
+- 插件按 `OnLoad` / `Release` 管理资源。每个登录会话只允许一个活动桥接实例。后台线程串行调用宿主 SDK。若另一实例已占用锁，新增实例不会启动第二套服务。
+- 创建后端时先用 [进程创建属性](https://learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-updateprocthreadattribute) 绑定外层 Job，挂起状态下再为本次启动绑定独立 [Job Object](https://learn.microsoft.com/windows/win32/procthread/job-objects)，成功后才恢复执行。宿主崩溃时由 Windows 回收进程树。PyInstaller 单文件模式下通常可看到相互关联的启动进程和工作进程。
+- 异常退出按 250、500、1000、2000 ms 退避，10 秒内累计 5 次失败会暂停自动重启。正常返回 0 不自动重启。设置页检查启动初期进程是否存活，游戏是否已就绪应再由游戏端确认。
+- 页面无数据时检查端口、后端 PID 和日志。若安装目录错误，可运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\deploy.ps1 -Action Locate`。反向监听端口冲突时仍保留状态推送。
+- 字符串字段采用单次 `get_text` 批查询，分隔符为 `|||`。字段含该分隔符、UTF-8 无效或查询结果过长时跳过该次推送，避免错位显示。

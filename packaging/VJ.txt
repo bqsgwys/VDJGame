@@ -1,0 +1,15 @@
+﻿VdjGameBridge · Windows x64
+
+1. 完整解压 ZIP，退出 VirtualDJ。
+2. 双击 install.bat，看到“安装完成”后再打开 VirtualDJ。
+3. 若使用随包的验证后端，在本机浏览器打开 http://127.0.0.1:19529/
+   播放一首歌，查看歌名、BPM 和进度。测试按钮会播放采样 1，可能出声。
+4. 在 VirtualDJ 的 Master 效果列表里打开 AutoStart，点击 VdjGameBridge 旁的齿轮。
+   修改后点“保存并重启后端”。只想重启时点“仅重启后端”，不需要关闭 VirtualDJ。
+5. 正常退出 VirtualDJ 后，验证页面应离线。
+6. 卸载时先退出 VirtualDJ，双击同一个压缩包解压出来的 uninstall.bat。
+
+无需安装 Network Control、Python 或额外的 VC++ 运行库。
+仅在可信电脑上启用反向控制。本机其他程序也能向 19528 发送 VDJScript。
+如果只需要显示播放状态，请在插件设置中取消“接收 VDJScript”，再点“保存并重启后端”。
+日志在 %LOCALAPPDATA%\VdjGameBridge\logs。不要在演出过程中安装、卸载或试播采样。

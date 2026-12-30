@@ -1,0 +1,49 @@
+#pragma code_page(65001)
+#include <windows.h>
+#include "SettingsIds.h"
+
+IDD_BRIDGE DIALOGEX 0, 0, 412, 327
+STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+EXSTYLE WS_EX_CONTROLPARENT
+CAPTION "VdjGameBridge"
+FONT 9, "Microsoft YaHei UI", 400, 0, 134
+BEGIN
+    LTEXT           "VdjGameBridge   /   本机游戏桥接", -1, 12, 10, 214, 13
+    RTEXT           "", IDC_PID, 228, 10, 170, 13
+    GROUPBOX        "后端服务", -1, 10, 28, 392, 118
+    AUTOCHECKBOX    "随 VirtualDJ 启动", IDC_ENABLE, 21, 42, 102, 13
+    AUTOCHECKBOX    "隐藏控制台", IDC_HIDE, 139, 42, 85, 13
+    AUTOCHECKBOX    "异常退出后自动重启", IDC_AUTO, 249, 42, 136, 13
+    LTEXT           "程序路径", -1, 21, 64, 55, 12
+    EDITTEXT        IDC_EXE, 79, 61, 310, 16, ES_AUTOHSCROLL
+    LTEXT           "启动参数", -1, 21, 84, 55, 12
+    EDITTEXT        IDC_ARGS, 79, 81, 310, 16, ES_AUTOHSCROLL
+    LTEXT           "工作目录", -1, 21, 104, 55, 12
+    EDITTEXT        IDC_WORKDIR, 79, 101, 310, 16, ES_AUTOHSCROLL
+    LTEXT           "退出等待", -1, 21, 124, 55, 12
+    EDITTEXT        IDC_GRACE, 79, 121, 50, 16, ES_NUMBER | ES_AUTOHSCROLL
+    LTEXT           "毫秒     路径可相对于插件目录填写，无需引号", -1, 136, 124, 250, 12
+
+    GROUPBOX        "播放状态与反向控制   ·   仅本机 127.0.0.1", -1, 10, 153, 392, 65
+    LTEXT           "目标碟机", -1, 21, 171, 55, 12
+    COMBOBOX        IDC_DECK, 79, 168, 55, 65, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "轮询 (ms)", -1, 150, 171, 51, 12
+    EDITTEXT        IDC_POLL, 204, 168, 46, 16, ES_NUMBER | ES_AUTOHSCROLL
+    LTEXT           "心跳 (ms)", -1, 271, 171, 52, 12
+    EDITTEXT        IDC_HEARTBEAT, 328, 168, 61, 16, ES_NUMBER | ES_AUTOHSCROLL
+    LTEXT           "推送端口", -1, 21, 194, 55, 12
+    EDITTEXT        IDC_PUSH, 79, 191, 55, 16, ES_NUMBER | ES_AUTOHSCROLL
+    AUTOCHECKBOX    "接收 VDJScript", IDC_REVERSE, 150, 193, 108, 13
+    LTEXT           "指令端口", -1, 271, 194, 52, 12
+    EDITTEXT        IDC_CMD, 328, 191, 61, 16, ES_NUMBER | ES_AUTOHSCROLL
+
+    GROUPBOX        "日志", -1, 10, 224, 392, 40
+    AUTOCHECKBOX    "写入目录", IDC_LOGGING, 21, 240, 58, 13
+    EDITTEXT        IDC_LOGDIR, 86, 238, 303, 16, ES_AUTOHSCROLL
+
+    LTEXT           "", IDC_STATUS, 13, 270, 386, 22, SS_NOPREFIX
+    PUSHBUTTON      "还原输入", IDC_RESET, 12, 297, 64, 20
+    PUSHBUTTON      "仅重启后端", IDC_RESTART, 97, 297, 81, 20
+    DEFPUSHBUTTON   "保存并重启后端", IDC_APPLY, 185, 297, 120, 20
+    PUSHBUTTON      "关闭", IDCANCEL, 312, 297, 88, 20
+END
