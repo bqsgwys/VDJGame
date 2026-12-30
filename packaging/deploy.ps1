@@ -40,6 +40,17 @@ function Assert-Closed {
     }
 }
 
+function Get-BridgeFileDigest([string]$Path) {
+    # A .bat launched from pwsh can pass an incompatible PSModulePath to
+    # Windows PowerShell 5.1. Keep file verification independent of autoload.
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [IO.File]::OpenRead($Path)
+        try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+        finally { $stream.Dispose() }
+    } finally { $sha.Dispose() }
+}
+
 function Get-TargetFile([string]$relative) {
     if ($relative -notin @($dll, $ini) -and
         ($relative -notmatch '^backend\\[^:/*?"<>|]+$' -or
@@ -94,7 +105,7 @@ function Install-Bridge {
             if ((Test-Path -LiteralPath $file) -and -not $old.ContainsKey($name)) {
                 throw "已有同名文件，不会覆盖 $file"
             }
-            $new[$name] = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot $name)).Hash
+            $new[$name] = Get-BridgeFileDigest (Join-Path $PSScriptRoot $name)
         }
     }
 
@@ -103,8 +114,9 @@ function Install-Bridge {
     foreach ($name in $old.Keys) {
         $file = Get-TargetFile $name
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
-        if ((Get-FileHash -LiteralPath $file).Hash -ne $old[$name]) {
-            if ($Action -eq 'Uninstall' -and $name -eq $ini) {
+        if ((Get-BridgeFileDigest $file) -ne $old[$name]) {
+            $isConfig = $name -in @($ini, 'backend\config.json')
+            if ($Action -eq 'Uninstall' -and $isConfig) {
                 # A backup leaves the active filename free for a clean reinstall.
                 $savedIni = $file + '.' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.bak'
                 [IO.File]::Copy($file, $savedIni, $false)
@@ -112,7 +124,7 @@ function Install-Bridge {
                 $retire += $name
                 continue
             }
-            if ($Action -eq 'Install' -and $new.ContainsKey($name) -and $name -ne $ini) {
+            if ($Action -eq 'Install' -and $new.ContainsKey($name) -and -not $isConfig) {
                 throw "已安装的文件有本地修改，请先备份并移走 $file"
             }
             Write-Host "保留本地修改 $file"
@@ -145,7 +157,7 @@ function Install-Bridge {
                     $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
                     [IO.File]::Copy((Join-Path $PSScriptRoot $name), $file, $false)
                     $created += $file
-                    if ((Get-FileHash -LiteralPath $file).Hash -ne $new[$name]) {
+                    if ((Get-BridgeFileDigest $file) -ne $new[$name]) {
                         throw "复制校验失败 $file"
                     }
                 }

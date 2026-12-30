@@ -41,9 +41,9 @@ if(VDJ_BUILD_PLUGIN)
     enable_language(RC)
     add_library(VdjGameBridge SHARED
         src/plugin/DllExport.cpp src/plugin/VdjGameBridgePlugin.cpp src/plugin/VdjGameBridge.def
-        src/plugin/SettingsDialog.cpp src/plugin/Settings.rc)
+        src/plugin/SettingsDialog.cpp src/plugin/ArcadeSettings.cpp src/plugin/Settings.rc)
     target_include_directories(VdjGameBridge SYSTEM PRIVATE "${VDJ_SDK_DIR}")
-    target_link_libraries(VdjGameBridge PRIVATE vdj_core)
+    target_link_libraries(VdjGameBridge PRIVATE vdj_core runtimeobject)
 else()
     message(STATUS "Building core only. For the DLL, install third_party/vdj_sdk/vdjPlugin8.h and set -DVDJ_BUILD_PLUGIN=ON.")
 endif()

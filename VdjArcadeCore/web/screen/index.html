@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VDJ Arcade · 大屏</title>
+<link rel="stylesheet" href="/shared/common.css"><link rel="stylesheet" href="/screen/screen.css">
+</head><body>
+<main id="stage">
+  <div id="preview"><div>VJ<span>PREVIEW</span></div></div>
+  <div id="dim"></div>
+  <iframe title="游戏转播" id="game" sandbox="allow-scripts" src="about:blank" hidden></iframe>
+  <div id="standby">
+    <div data-slot="vj"></div>
+    <div data-slot="dj" data-variant="badge"></div>
+    <div data-slot="track" data-variant="card" data-align="right"></div>
+    <div data-slot="notice" data-variant="pill" data-align="center"></div>
+  </div>
+  <section class="hud" id="dj"><em>NOW ON DECK</em><strong></strong><small></small></section>
+  <section class="hud" id="track"><em></em><strong></strong><small></small><div id="progress"></div></section>
+  <section class="hud" id="notice"><strong></strong></section>
+  <section id="result" hidden><em id="tag"></em><strong></strong><span></span></section>
+</main>
+<script src="/shared/ws_client.js"></script><script src="/shared/frame_host.js"></script>
+<script src="/shared/sfx.js"></script><script src="/screen/screen.js"></script>
+</body></html>

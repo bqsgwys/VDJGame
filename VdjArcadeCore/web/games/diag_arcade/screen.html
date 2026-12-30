@@ -1,0 +1,56 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>脉冲联调 · 大屏</title><script src="/shared/game_sdk.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#f4f7ff;font-family:"Segoe UI",system-ui,sans-serif;overflow:hidden}
+.stage{height:100vh;display:grid;padding:34px 46px;gap:24px;grid-template-rows:124px 1fr;grid-template-columns:580px 1fr}
+header{grid-column:1/-1;display:grid;grid-template-columns:1fr 1.35fr;gap:24px}
+.board{border:2px solid color-mix(in srgb,var(--team) 58%,transparent);background:radial-gradient(ellipse at 50% 10%,color-mix(in srgb,var(--team) 14%,transparent),transparent 55%),#10141ff5;position:relative;overflow:hidden;border-radius:32px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;--team:#76f2c6}
+.board.p2{--team:#91b8ff}
+.board:before{content:'';position:absolute;inset:0;background:radial-gradient(#ffffff25 1.4px,transparent 1.6px) 0 0/26px 26px;mask-image:linear-gradient(black,transparent 45%,black)}
+.board b{font:bold 28px Consolas,monospace;background:var(--team);color:#0c1521;border-radius:12px;letter-spacing:4px;padding:11px 22px}
+.board strong{font:bold 132px/1.2 Consolas,monospace;letter-spacing:-8px}
+.board small{color:var(--team);font:24px Consolas,monospace;letter-spacing:3px}
+.board span{font:24px Consolas,monospace;color:#a8b7cc}
+[data-slot=vj]{position:relative;min-width:0;min-height:0;outline:1px solid #ffffff25;outline-offset:4px}
+#target{display:grid;place-items:center;position:absolute;transform:translate(-50%,-50%);left:50%;top:50%;width:96px;height:96px;border-radius:50%;background:#10131cbb;box-shadow:0 0 0 12px #ffcf6244,0 0 24px #ffcf6288;border:4px solid #ffd176;color:#fff1ae;font:bold 32px Consolas,monospace;transition:left .16s,top .16s}
+#beam{position:absolute;left:10%;top:54%;width:26%;height:9px;background:#fff;border-radius:20px;box-shadow:0 0 11px 4px currentColor,0 0 44px 12px currentColor;opacity:0}
+.dual{grid-template-columns:430px 1fr 430px;grid-template-rows:124px 1fr 82px}
+[data-slot=notice]{grid-column:1/-1;width:74%;justify-self:center}
+[hidden]{display:none}
+</style></head><body><div class="stage">
+<header><div data-slot="dj" data-variant="badge"></div><div data-slot="track" data-variant="bar" data-align="right"></div></header>
+<div class="board"><b>P1</b><strong>0</strong><small>POINTS</small><span>0.0 s</span></div>
+<div data-slot="vj" data-fit="inner" data-dim=".15"><div id="target">0</div></div>
+<div class="board p2" hidden><b>P2</b><strong>0</strong><small>POINTS</small><span>0.0 s</span></div>
+<div data-slot="notice" data-variant="pill" data-align="center" hidden></div>
+</div><div id="beam"></div>
+<script>
+const sdk=VdjArcade,boards=document.querySelectorAll('.board'),target=document.getElementById('target');
+let active=[];
+sdk.onStart(p=>{
+ active=p.activePlayers;
+ const dual=p.mode==='2p';document.querySelector('.stage').classList.toggle('dual',dual);
+ document.querySelector('[data-slot=vj]').dataset.fit=dual?'outer':'inner';
+ boards[1].hidden=document.querySelector('[data-slot=notice]').hidden=!dual;
+ active.forEach((slot,i)=>{boards[i].querySelector('b').textContent=slot.toUpperCase();boards[i].classList.toggle('p2',slot==='p2')});
+ target.textContent=p.seq||0;
+});
+sdk.onPlayerSnapshot((slot,s)=>{
+ const el=boards[active.indexOf(slot)];if(!el)return;
+ el.querySelector('strong').textContent=s.score||0;
+ el.querySelector('span').textContent=((s.survived_ms||0)/1000).toFixed(1)+' s';
+});
+sdk.onGameEvent(e=>{
+ if(e.kind==='seq_spawn'){
+   target.textContent=e.seq;target.style.left=(10+e.x*80)+'%';target.style.top=(10+e.y*80)+'%';sdk.playSfx('tick');
+ }else if(e.kind==='attack'){
+   const beam=document.getElementById('beam');
+   beam.style.color=e.from==='p1'?'#76f2c6':'#91b8ff';
+   beam.animate([{transform:'translateX(0)',opacity:0},{opacity:1,offset:.2},{opacity:1,offset:.8},{transform:'translateX(220%)',opacity:0}],{duration:430,direction:e.from==='p1'?'normal':'reverse'});
+   sdk.playSfx('attack');
+ }
+});
+sdk.ready();
+</script></body></html>

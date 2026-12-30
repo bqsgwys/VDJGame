@@ -1,15 +1,17 @@
 [CmdletBinding()]
 param(
     [string]$BackendDir,
-    [string]$Python
+    [string]$Python,
+    [switch]$Arcade
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = Split-Path -Parent $PSScriptRoot
 $build = Join-Path $root 'build\release'
 $dist = Join-Path $root 'dist'
-$release = Join-Path $dist 'VdjGameBridge_Release'
-$archive = Join-Path $dist 'VdjGameBridge_Release.zip'
+$packageName = if ($Arcade) { 'VdjGameBridge_Arcade' } else { 'VdjGameBridge_Release' }
+$release = Join-Path $dist $packageName
+$archive = Join-Path $dist ($packageName + '.zip')
 $env:MSBUILDDISABLENODEREUSE = '1'
 
 function Assert-ExitCode([string]$step) {
@@ -57,7 +59,11 @@ function Get-MockPython {
     return $exe
 }
 
-if ($BackendDir) {
+if ($Arcade) {
+    if ($BackendDir) { throw 'Select either -Arcade or -BackendDir.' }
+    $core = Join-Path $root 'VdjArcadeCore'
+    & (Join-Path $core 'scripts\build_windows.ps1')
+} elseif ($BackendDir) {
     $BackendDir = (Resolve-Path -LiteralPath $BackendDir).ProviderPath
     if (-not (Test-Path -LiteralPath (Join-Path $BackendDir 'game_server.exe') -PathType Leaf)) {
         throw 'BackendDir must contain game_server.exe in its root.'
@@ -98,7 +104,7 @@ Write-Host 'Verified x64, DllGetClassObject and no dynamic VC runtime dependency
 
 $null = [IO.Directory]::CreateDirectory($dist)
 $staging = Join-Path $dist ('.stage-' + [guid]::NewGuid().ToString('N'))
-$stage = Join-Path $staging 'VdjGameBridge_Release'
+$stage = Join-Path $staging $packageName
 $backend = Join-Path $stage 'backend'
 $null = [IO.Directory]::CreateDirectory($backend)
 Copy-Item -LiteralPath $dll -Destination $stage
@@ -106,10 +112,36 @@ foreach ($name in 'deploy.ps1','install.bat','uninstall.bat') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $stage
 }
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'VdjGameBridge.ini.template') -Destination (Join-Path $stage 'VdjGameBridge.ini')
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'VJ.txt') -Destination $stage
-if ($BackendDir) {
+if ($Arcade) {
+    # Package only distributable files. Never include a developer's live config or session data.
+    $runtime = Join-Path $core 'dist'
+    & (Join-Path $build 'tests\Release\plugin_tests.exe') $dll (Join-Path $runtime 'game_server.exe') --arcade
+    Assert-ExitCode 'Arcade DLL and Go settings integration'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'VJ-Arcade.txt') -Destination (Join-Path $stage 'VJ.txt')
+    Copy-Item -LiteralPath (Join-Path $core 'README.md') -Destination $stage
+    $guide = Join-Path $stage 'docs'
+    $null = [IO.Directory]::CreateDirectory($guide)
+    foreach ($name in 'dual.png','admin-mobile.png','admin-desktop.png','external.png','spectator.png') {
+        Copy-Item -LiteralPath (Join-Path $core "docs\$name") -Destination $guide
+    }
+    foreach ($name in 'allow_firewall.bat','remove_firewall.bat') {
+        Copy-Item -LiteralPath (Join-Path $runtime $name) -Destination $stage
+    }
+    foreach ($name in 'game_server.exe','config.example.json') {
+        Copy-Item -LiteralPath (Join-Path $runtime $name) -Destination $backend
+    }
+    Copy-Item -LiteralPath (Join-Path $runtime 'config.example.json') -Destination (Join-Path $backend 'config.json')
+    $sample = Join-Path $backend 'custom\game\sample_tap'
+    $null = [IO.Directory]::CreateDirectory((Join-Path $sample 'assets'))
+    foreach ($name in 'game.json','play.html','screen.html','assets\badge.svg') {
+        Copy-Item -LiteralPath (Join-Path $runtime "custom\game\sample_tap\$name") -Destination (Join-Path $sample $name)
+    }
+    & (Join-Path $root 'tests\deploy_test.ps1') -Package $stage
+} elseif ($BackendDir) {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'VJ.txt') -Destination $stage
     Get-ChildItem -LiteralPath $BackendDir -Force | Copy-Item -Destination $backend -Recurse -Force
 } else {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'VJ.txt') -Destination $stage
     $work = Join-Path $root 'build\pyinstaller'
     $null = [IO.Directory]::CreateDirectory($work)
     & $Python -m PyInstaller --onefile --console --noconfirm --noupx --log-level WARN --name game_server --distpath $backend --workpath $work --specpath $work (Join-Path $root 'mock_backend\server.py')
@@ -121,7 +153,7 @@ if ($BackendDir) {
 $stagingItem = Get-Item -LiteralPath $staging -Force
 if ($stagingItem.Parent.FullName -ne $dist -or $stagingItem.Name -notmatch '^\.stage-[a-f0-9]{32}$' -or
     ($stagingItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Invalid staging folder' }
-$newZip = Join-Path $staging 'VdjGameBridge_Release.zip'
+$newZip = Join-Path $staging ($packageName + '.zip')
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($stage, $newZip, [IO.Compression.CompressionLevel]::Optimal, $true)
 $previous = Join-Path $staging 'previous'

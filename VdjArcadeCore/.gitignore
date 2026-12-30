@@ -1,0 +1,7 @@
+/dist/
+/game_server.exe
+/config.json
+/records.json
+/show_state.json
+/tmp/
+*.test.exe

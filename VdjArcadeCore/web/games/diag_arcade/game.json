@@ -1,0 +1,10 @@
+{
+  "id": "diag_arcade",
+  "name": "脉冲联调",
+  "description": "测试同屏快照、双端抢点和跨屏攻击。",
+  "version": "1.0.0",
+  "supported_modes": ["1p", "2p"],
+  "preferred_orientation": "portrait",
+  "screen_page": "screen.html",
+  "play_page": "play.html"
+}

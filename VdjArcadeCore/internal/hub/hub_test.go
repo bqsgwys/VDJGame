@@ -1,0 +1,451 @@
+package hub
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+	"vdjarcade/internal/config"
+	"vdjarcade/internal/games"
+	"vdjarcade/internal/obs"
+	"vdjarcade/internal/store"
+)
+
+type controls struct {
+	refresh chan string
+	layouts chan obs.VjLayout
+	scripts chan string
+}
+
+func (f *controls) RefreshBrowserSource(name string) error { f.refresh <- name; return nil }
+func (f *controls) ApplyLayout(l obs.VjLayout)             { f.layouts <- l }
+func (f *controls) SendCommand(s string) error             { f.scripts <- s; return nil }
+
+type rig struct {
+	t *testing.T
+	*Hub
+	*controls
+	dir, url string
+}
+
+func setup(t *testing.T, edit ...func(*config.Config)) *rig {
+	t.Helper()
+	dir := t.TempDir()
+	cfg := config.Default()
+	cfg.VDJ.OnKO = "global ko"
+	cfg.VDJ.OnRecord = "global record"
+	for _, change := range edit {
+		change(&cfg)
+	}
+	d := filepath.Join(dir, cfg.Custom.GameDir, "solo")
+	if err := os.MkdirAll(d, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"game.json": `{"id":"solo","name":"Solo","supported_modes":["1p"],"vdj_hooks":{"on_ko_cmd":"local ko"}}`, "screen.html": "screen", "play.html": "play"} {
+		if err := os.WriteFile(filepath.Join(d, name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := &controls{make(chan string, 16), make(chan obs.VjLayout, 16), make(chan string, 16)}
+	h, err := New(dir, cfg, games.New(dir, cfg.Custom), f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.BindOBS(f)
+	server := httptest.NewServer(http.HandlerFunc(h.ServeWS))
+	ctx, cancel := context.WithCancel(context.Background())
+	go h.Run(ctx)
+	t.Cleanup(func() { cancel(); h.Close(); server.Close() })
+	return &rig{t, h, f, dir, "ws" + strings.TrimPrefix(server.URL, "http") + "/ws?role="}
+}
+
+type browser struct {
+	*websocket.Conn
+	t       *testing.T
+	initial RoomState
+}
+
+func (r *rig) connect(role string) *browser {
+	r.t.Helper()
+	ws, _, err := (&websocket.Dialer{Proxy: nil}).Dial(r.url+role, nil)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.t.Cleanup(func() { ws.Close() })
+	b := &browser{Conn: ws, t: r.t}
+	for _, kind := range []string{"room_state", "show_state", "vdj_track", "obs_status", "vj_layout", "games_reloaded"} {
+		m := b.next()
+		if m.Type != kind || m.From != "server" || m.TS == 0 {
+			r.t.Fatalf("expected %s, got %+v", kind, m)
+		}
+		if kind == "room_state" {
+			decode(r.t, m, &b.initial)
+		}
+	}
+	return b
+}
+func decode(t *testing.T, m Message, v any) {
+	t.Helper()
+	if err := json.Unmarshal(m.Data, v); err != nil {
+		t.Fatal(err)
+	}
+}
+func (b *browser) next() Message {
+	b.t.Helper()
+	b.SetReadDeadline(time.Now().Add(3 * time.Second))
+	var m Message
+	if err := b.ReadJSON(&m); err != nil {
+		b.t.Fatal(err)
+	}
+	return m
+}
+func (b *browser) wait(kind string) Message {
+	b.t.Helper()
+	for {
+		m := b.next()
+		if m.Type == kind {
+			return m
+		}
+		if m.Type == "error" {
+			b.t.Fatalf("expected %s, got %s", kind, m.Data)
+		}
+	}
+}
+func (b *browser) room(phase string) RoomState {
+	b.t.Helper()
+	for {
+		var state RoomState
+		decode(b.t, b.wait("room_state"), &state)
+		if state.Phase == phase {
+			return state
+		}
+	}
+}
+func (b *browser) send(kind string, data any) {
+	b.t.Helper()
+	if err := b.WriteMessage(websocket.TextMessage, wire(kind, "spoofed", data, 0)); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+type data = map[string]any
+
+func (b *browser) cmd(action string) {
+	b.t.Helper()
+	b.send("admin_cmd", data{"action": action})
+	b.wait("ack")
+}
+func (b *browser) solo() {
+	b.t.Helper()
+	b.send("admin_cmd", data{"action": "select_game", "game_id": "solo"})
+	b.wait("ack")
+}
+func read[T any](t *testing.T, ch chan T) T {
+	t.Helper()
+	select {
+	case got := <-ch:
+		return got
+	case <-time.After(2 * time.Second):
+		t.Fatal("missing callback")
+		var zero T
+		return zero
+	}
+}
+func quiet[T any](t *testing.T, ch chan T) {
+	t.Helper()
+	select {
+	case got := <-ch:
+		t.Fatalf("unexpected callback: %+v", got)
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+func TestAccessAndTakeover(t *testing.T) {
+	r := setup(t, func(c *config.Config) { c.HTTP.P1Key = "first"; c.HTTP.P2Key = "second"; c.HTTP.AdminPIN = "demo" })
+	for _, role := range []string{"p1", "p2&key=first", "admin&pin=wrong", "unknown"} {
+		ws, resp, err := (&websocket.Dialer{Proxy: nil}).Dial(r.url+role, nil)
+		if err == nil {
+			ws.Close()
+			t.Fatal("accepted", role)
+		}
+		if resp == nil || resp.StatusCode != 403 {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	a := r.connect("admin&pin=demo")
+	a.send("admin_cmd", data{"action": "mock_vdj", "track": data{"title": "live", "bpm": "125.5"}})
+	a.wait("ack")
+	p := r.connect("p1&key=first")
+	p.send("player_start_1p", data{})
+	first := p.room(Playing)
+	p.send("snapshot", data{"score": 42})
+	s := r.connect("screen")
+	if snap := s.wait("snapshot"); snap.From != "p1" || !strings.Contains(string(snap.Data), "42") {
+		t.Fatal(snap)
+	}
+	replacement := r.connect("p1&key=first")
+	if replacement.initial.Seed != first.Seed || replacement.initial.Round != first.Round || replacement.initial.Phase != Playing {
+		t.Fatal(replacement.initial)
+	}
+	if snap := replacement.wait("snapshot"); snap.From != "p1" {
+		t.Fatal(snap)
+	}
+	p.SetReadDeadline(time.Now().Add(time.Second))
+	for {
+		_, _, err := p.ReadMessage()
+		if err != nil {
+			if !websocket.IsCloseError(err, 4001) {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	replacement.send("game_event", data{"kind": "finish", "score": 45})
+	if got := a.room(Result); got.Outcome.Players["p1"].Score != 45 {
+		t.Fatal(got)
+	}
+}
+func TestOBSConditionalRefreshManualAndLayoutDedup(t *testing.T) {
+	r := setup(t)
+	a := r.connect("admin")
+	up := obs.Status{Connected: true, FilterAvailable: true}
+	r.OnOBS(up)
+	if name := read(t, r.controls.refresh); name != "Game_Screen" {
+		t.Fatal(name)
+	}
+	r.OnOBS(obs.Status{Connected: true})
+	quiet(t, r.controls.refresh)
+	r.OnOBS(obs.Status{})
+	r.OnOBS(up)
+	read(t, r.controls.refresh)
+	s := r.connect("screen")
+	r.OnOBS(obs.Status{})
+	r.OnOBS(up)
+	quiet(t, r.controls.refresh)
+	a.cmd("refresh_obs_screen")
+	if name := read(t, r.controls.refresh); name != "Game_Screen" {
+		t.Fatal(name)
+	}
+	l := obs.VjLayout{X: 5, Y: 40, W: 1000, H: 780, Visible: true, Fit: "outer", Dim: .2}
+	s.send("vj_layout", l)
+	s.send("vj_layout", l)
+	if got := read(t, r.layouts); got != l {
+		t.Fatal(got)
+	}
+	var echo obs.VjLayout
+	decode(t, a.wait("vj_layout"), &echo)
+	if echo != l {
+		t.Fatal(echo)
+	}
+	quiet(t, r.layouts)
+	a.cmd("standby")
+	if got := read(t, r.layouts); got != obs.Full() {
+		t.Fatal(got)
+	}
+}
+func TestOBSRefreshDisabledOrEmptyName(t *testing.T) {
+	for _, edit := range []func(*config.Config){func(c *config.Config) { c.OBS.AutoRefreshScreen = false }, func(c *config.Config) { c.OBS.ScreenSourceName = "" }} {
+		r := setup(t, edit)
+		r.OnOBS(obs.Status{Connected: true})
+		quiet(t, r.controls.refresh)
+	}
+}
+func TestPureSoloIgnoresOtherPhoneAndPersistsRecord(t *testing.T) {
+	r := setup(t, func(c *config.Config) { c.Room.OfflineMS = 400; c.Room.ResultMS = 400 })
+	a := r.connect("admin")
+	a.solo()
+	a.send("admin_cmd", data{"action": "start_2p"})
+	a.wait("error")
+	p, q := r.connect("p1"), r.connect("p2")
+	p.send("player_start_1p", data{})
+	if s := p.room(Playing); s.Mode != "1p" || !slices.Equal(s.Active, []string{"p1"}) {
+		t.Fatal(s)
+	}
+	q.room(Playing)
+	q.send("snapshot", data{"score": 999})
+	for _, kind := range []string{"attack", "claim_seq", "finish"} {
+		q.send("game_event", data{"kind": kind, "score": 999, "seq": 0})
+	}
+	q.Close()
+	for i := 0; i < 6; i++ {
+		p.send("heartbeat", data{})
+		time.Sleep(90 * time.Millisecond)
+	}
+	r.mu.Lock()
+	ok := !r.room.Online["p2"] && r.room.Phase == Playing && r.room.Seq == 0 && len(r.finished) == 0 && len(r.snapshots) == 0
+	r.mu.Unlock()
+	if !ok {
+		t.Fatal("inactive player changed match")
+	}
+	p.send("game_event", data{"kind": "finish", "score": 50, "survived_ms": 800, "reason": "time"})
+	res := p.room(Result)
+	if !res.Outcome.NewRecord || res.Outcome.Draw != nil || res.Outcome.Winner != "" {
+		t.Fatal(res.Outcome)
+	}
+	raw, _ := json.Marshal(res.Outcome)
+	if strings.Contains(string(raw), "winner") || strings.Contains(string(raw), "draw") {
+		t.Fatal(string(raw))
+	}
+	records, err := store.LoadRecords(filepath.Join(r.dir, "records.json"))
+	if err != nil || records["solo"].Score != 50 || records["solo"].Holder != "P1" || records["solo"].Survived != 800 {
+		t.Fatal(err, records)
+	}
+	if read(t, r.scripts) != "local ko" || read(t, r.scripts) != "global record" {
+		t.Fatal("hook priority")
+	}
+	if s := a.room(Standby); s.Active == nil || len(s.Active) > 0 || s.Ready["p1"] || s.Ready["p2"] {
+		t.Fatal(s)
+	}
+	a.cmd("clear_records")
+	records, err = store.LoadRecords(filepath.Join(r.dir, "records.json"))
+	if err != nil || len(records) != 0 {
+		t.Fatal(err, records)
+	}
+}
+func TestP2SoloAndAdminFallback(t *testing.T) {
+	r := setup(t)
+	a := r.connect("admin")
+	a.solo()
+	q := r.connect("p2")
+	q.send("player_start_1p", data{})
+	if s := q.room(Playing); !slices.Equal(s.Active, []string{"p2"}) {
+		t.Fatal(s)
+	}
+	a.cmd("standby")
+	a.cmd("start_1p")
+	if s := q.room(Playing); !slices.Equal(s.Active, []string{"p2"}) {
+		t.Fatal(s)
+	}
+	p := r.connect("p1")
+	a.cmd("start_1p")
+	if s := p.room(Playing); !slices.Equal(s.Active, []string{"p1"}) {
+		t.Fatal(s)
+	}
+	a.send("admin_cmd", data{"action": "start_1p", "player": "p2"})
+	if s := p.room(Playing); !slices.Equal(s.Active, []string{"p2"}) {
+		t.Fatal(s)
+	}
+}
+func TestDualCapableStillStartsSoloAndReload(t *testing.T) {
+	r := setup(t)
+	p, q := r.connect("p1"), r.connect("p2")
+	a := r.connect("admin")
+	p.send("player_start_1p", data{})
+	if s := q.room(Playing); s.Mode != "1p" || !slices.Equal(s.Active, []string{"p1"}) || !s.Online["p2"] || !s.Game.Supports("2p") {
+		t.Fatal(s)
+	}
+	if err := os.Mkdir(filepath.Join(r.dir, "custom/game/incomplete"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	a.send("admin_cmd", data{"action": "reload_games"})
+	for _, b := range []*browser{a, p, q} {
+		var list games.Catalog
+		decode(t, b.wait("games_reloaded"), &list)
+		if len(list.Warnings) != 1 || list.Warnings[0].Dir != "incomplete" {
+			t.Fatal(list)
+		}
+	}
+	p.send("game_event", data{"kind": "finish", "score": 11})
+	q.room(Result)
+	q.send("player_start_1p", data{})
+	if s := q.room(Playing); s.Round != 2 || !slices.Equal(s.Active, []string{"p2"}) {
+		t.Fatal(s)
+	}
+}
+func TestDualReadyAttacksConcurrentClaimsDrawAndWinner(t *testing.T) {
+	r := setup(t)
+	p, q, s := r.connect("p1"), r.connect("p2"), r.connect("screen")
+	p.send("player_ready", data{})
+	if ready := q.room(Standby); !ready.Ready["p1"] || ready.Ready["p2"] {
+		t.Fatal(ready)
+	}
+	q.send("player_ready", data{})
+	first := p.room(Playing)
+	if first.Mode != "2p" || !slices.Equal(first.Active, []string{"p1", "p2"}) || first.Seed != q.room(Playing).Seed {
+		t.Fatal(first)
+	}
+	p.send("snapshot", data{"score": 20, "board": []int{2, 3}})
+	p.send("game_event", data{"kind": "attack", "power": 5})
+	for _, b := range []*browser{s, q} {
+		if m := b.wait("snapshot"); m.From != "p1" || !strings.Contains(string(m.Data), "[2,3]") {
+			t.Fatal(m)
+		}
+		if m := b.wait("game_event"); m.From != "p1" || !strings.Contains(string(m.Data), "attack") {
+			t.Fatal(m)
+		}
+	}
+	var wg sync.WaitGroup
+	for _, b := range []*browser{p, q} {
+		wg.Add(1)
+		go func(b *browser) {
+			defer wg.Done()
+			for i := 0; i < 20; i++ {
+				if err := b.WriteJSON(data{"type": "game_event", "data": data{"kind": "claim_seq", "seq": 0}}); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}(b)
+	}
+	wg.Wait()
+	var spawn struct {
+		Kind string
+		Seq  int
+		X, Y float64
+	}
+	decode(t, s.wait("game_event"), &spawn)
+	if spawn.Kind != "seq_spawn" || spawn.Seq != 1 || spawn.X < 0 || spawn.X >= 1 || spawn.Y < 0 || spawn.Y >= 1 {
+		t.Fatal(spawn)
+	}
+	p.send("game_event", data{"kind": "finish", "score": 20})
+	time.Sleep(65 * time.Millisecond)
+	q.send("game_event", data{"kind": "finish", "score": 30})
+	if m := s.next(); m.Type != "room_state" {
+		t.Fatalf("duplicate spawn: %s", m.Data)
+	} else {
+		var res RoomState
+		decode(t, m, &res)
+		if res.Phase != Result || res.Seq != 1 || res.Outcome.Draw == nil || !*res.Outcome.Draw || res.Outcome.Winner != "" {
+			t.Fatal(res)
+		}
+	}
+	a := r.connect("admin")
+	a.cmd("start_2p")
+	if state := s.room(Playing); state.Seq != 0 || state.Round != 2 {
+		t.Fatal(state)
+	}
+	q.send("snapshot", data{"score": 77})
+	s.wait("snapshot")
+	start := time.Now()
+	p.send("game_event", data{"kind": "finish", "score": 90})
+	out := s.room(Result).Outcome
+	if time.Since(start) < 200*time.Millisecond || out.Draw == nil || *out.Draw || out.Winner != "p2" || out.Players["p2"].Score != 77 {
+		t.Fatal(out)
+	}
+}
+func TestWatchdogDisconnectAndMissingHeartbeat(t *testing.T) {
+	for _, disconnect := range []bool{false, true} {
+		r := setup(t, func(c *config.Config) { c.Room.OfflineMS = 250 })
+		p, s := r.connect("p1"), r.connect("screen")
+		p.send("player_start_1p", data{})
+		p.room(Playing)
+		p.send("snapshot", data{"score": 3})
+		s.wait("snapshot")
+		if disconnect {
+			p.Close()
+		}
+		out := s.room(Result).Outcome
+		if out.Players["p1"].Reason != "offline" || out.Players["p1"].Score != 3 || out.NewRecord {
+			t.Fatal(out)
+		}
+	}
+}

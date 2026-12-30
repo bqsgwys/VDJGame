@@ -1,0 +1,40 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>极速连点</title><script src="/shared/game_sdk.js"></script>
+<style>
+*{box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+body{background:radial-gradient(circle at 50% 70%,#3f3020,transparent 50%),#15151b;margin:0;display:flex;flex-direction:column;align-items:center;justify-content:space-around;height:100dvh;padding:max(22px,env(safe-area-inset-top)) 20px max(28px,env(safe-area-inset-bottom));color:#fff6dd;font:17px system-ui}
+header{align-self:stretch;display:flex;align-items:center;gap:12px}img{width:44px}
+time{margin-left:auto;color:#ffc953;font:bold 26px Consolas,monospace}
+progress{width:100%;height:9px;accent-color:#ffc953}
+section{text-align:center}
+strong{display:block;font:900 min(26vw,15dvh)/1.1 Consolas,monospace}
+small{font-weight:600;letter-spacing:.18em;color:#dfc294}
+button{width:min(69vw,40dvh);aspect-ratio:1;border-radius:50%;border:8px solid #ffebae;background:#ffc953;color:#1f1b19;font:900 min(14vw,8dvh) system-ui;box-shadow:0 12px 0 #b77421,0 0 0 23px #ffc95316,0 0 80px #ffc95321}
+button:active{transform:translateY(8px);box-shadow:0 4px 0 #b77421}
+</style></head><body>
+<header><img alt=""><b>极速连点</b><time>15.0 s</time></header><progress value="15" max="15"></progress>
+<section><strong>0</strong><small>累计点击</small></section>
+<button disabled>点！</button><small>15 秒内尽可能多点</small>
+<script>
+const sdk=VdjArcade,pad=document.querySelector('button');
+let score=0,deadline=0,done=false,timer;
+function stop(){done=true;clearInterval(timer);pad.disabled=true}
+function tick(){
+ if(done)return;
+ const left=Math.max(0,deadline-performance.now());
+ document.querySelector('time').textContent=(left/1000).toFixed(1)+' s';
+ document.querySelector('progress').value=left/1000;
+ document.querySelector('strong').textContent=score;
+ sdk.sendSnapshot({score,remaining_ms:Math.ceil(left),survived_ms:Math.floor(15000-left)});
+ if(left<=0){stop();sdk.finish({score,survived_ms:15000,reason:'time'})}
+}
+sdk.onStart(p=>{
+ document.querySelector('img').src=sdk.assetUrl('assets/badge.svg');
+ score=p.resumeSnapshot?.score||0;
+ deadline=performance.now()+Math.max(0,15000-(p.elapsed_ms||0));
+ pad.disabled=false;timer=setInterval(tick,100);tick();
+});
+pad.onpointerdown=e=>{e.preventDefault();if(!done&&performance.now()<deadline){score++;tick()}};
+sdk.onReset(stop);sdk.onEnd(stop);sdk.ready();
+</script></body></html>

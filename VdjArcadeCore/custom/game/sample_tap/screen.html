@@ -1,0 +1,36 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><title>极速连点 · 转播</title>
+<script src="/shared/game_sdk.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;color:#fff5dc;font:28px system-ui}
+[data-slot=vj]{height:calc(100vh - 260px)}
+aside{height:260px;background:#18171dfc;border-top:5px solid #ffc953;display:grid;grid-template-columns:390px 1fr 550px;align-items:center;gap:36px;padding:38px 50px}
+[data-slot=dj]{height:132px}
+[data-slot=track]{text-align:right;border-right:6px solid #ffc953;padding:3px 26px;height:130px;display:flex;flex-direction:column;justify-content:center;min-width:0}
+b,small{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+b{font-size:38px}small{color:#d3c7b9;margin-top:7px}
+section{display:flex;gap:24px;align-items:center;justify-content:center}
+img{width:114px}time{font:700 56px Consolas,monospace;color:#ffc953}
+strong{font:900 98px Consolas,monospace}
+</style></head><body>
+<div data-slot="vj" data-fit="outer" data-dim="0.1"></div>
+<aside>
+<div data-slot="dj" data-variant="bar"></div>
+<section><img alt=""><div>极速连点<br><time>15.0 s</time></div><strong>0</strong></section>
+<div data-slot="track" data-custom="true"><b></b><small></small></div>
+</aside>
+<script>
+const sdk=VdjArcade;
+sdk.onStart(()=>document.querySelector('img').src=sdk.assetUrl('assets/badge.svg'));
+sdk.onTrack(t=>{
+ const box=document.querySelector('[data-slot=track]');
+ box.style.opacity=t.title?.trim()?'1':'0';
+ box.querySelector('b').textContent=t.title||'';
+ box.querySelector('small').textContent=[t.artist,t.bpm+' BPM'].filter(Boolean).join(' · ');
+});
+sdk.onPlayerSnapshot((_,data)=>{
+ document.querySelector('strong').textContent=data.score;
+ document.querySelector('time').textContent=(data.remaining_ms/1000).toFixed(1)+' s';
+});
+sdk.ready();
+</script></body></html>

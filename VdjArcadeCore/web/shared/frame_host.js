@@ -1,0 +1,74 @@
+(() => {
+  const net=ArcadeSocket,role=net.role,screen=role==='screen';
+  let frame=document.querySelector('#game'),room,track,show,mounted='',ready=false,ended=false;
+  let snapshots={},lastSlots,roundStart=0;
+  const post=(type,data)=>{if(ready)frame.contentWindow.postMessage({vdjHost:1,type,data},'*')};
+  const context=()=>({role,gameId:room.game_id,baseUrl:room.game.base_url,mode:room.mode,
+    phase:room.phase,activePlayers:room.active_players,round:room.round});
+  const callbacks={};
+  const fire=(name,...args)=>callbacks[name]?.(...args);
+  function deliver(slot,data){
+    if(screen)post('snapshot',{slot,data});
+    else if(room.mode==='2p'&&slot!==role)post('opponent',data);
+    fire('snapshot',slot,data);
+  }
+  function settle(){
+    if(ready&&room.phase==='RESULT'&&!ended){ended=true;post('end',room.result)}
+  }
+  function mount(){
+    if(!room||!track||!show)return;
+    const visible=room.phase!=='STANDBY'&&(screen||room.active_players.includes(role));
+    const url=screen?room.game.screen_url:room.game.play_url;
+    const key=visible?[room.round,room.seed,url].join('/'):''; // keep the iframe alive during RESULT
+    if(mounted===key){
+      if(ready){post('context',context());settle()}
+      return;
+    }
+    post('reset',{});
+    const next=frame.cloneNode(false);
+    ready=false;ended=false;mounted=key;lastSlots=null;
+    next.src=visible?url:'about:blank';
+    next.hidden=!visible;
+    frame.replaceWith(next);frame=next;
+    fire('mount',visible);
+  }
+  addEventListener('message',e=>{
+    if(!mounted||e.source!==frame.contentWindow||e.origin!=='null'||e.data?.vdjArcade!==1)return;
+    const {type,data}=e.data;
+    if(type==='ready'){
+      if(ready)return;
+      ready=true;post('context',context());
+      post('start',{seed:room.seed,mode:room.mode,activePlayers:room.active_players,track,showState:show,
+        records:room.records,seq:room.claim_seq,resumeSnapshot:snapshots[role],elapsed_ms:Math.max(0,Math.floor(performance.now()-roundStart))});
+      for(const [slot,value] of Object.entries(snapshots))deliver(slot,value);
+      if(room.target)post('event',room.target);
+      settle();
+    }else if(ready&&screen){
+      if(type==='slots'){lastSlots=data;fire('slots',data)}
+      if(type==='sfx')fire('sfx',data);
+    }else if(ready&&room.phase==='PLAYING'&&(type==='snapshot'||type==='game_event')){
+      net.send(type,data,room.round);
+    }
+  });
+  net.on('room_state',(r,packet)=>{
+    // Both timestamps originate on the server. Phone clocks may differ by minutes.
+    roundStart=performance.now()-Math.max(0,packet.ts-r.started_at);
+    if(room?.round!==r.round||room.seed!==r.seed||r.phase==='STANDBY')snapshots={};
+    const previous=room;room=r;
+    mount();
+    fire('room',r,previous);
+    if(screen&&lastSlots&&r.phase!=='STANDBY')fire('slots',lastSlots);
+  });
+  net.on('vdj_track',data=>{track=data.effective_track;post('track',track);fire('track',track);mount()});
+  net.on('show_state',data=>{show=data;post('show',show);fire('show',show);mount()});
+  net.on('snapshot',(value,msg)=>{
+    if(msg.round!==room?.round)return;
+    snapshots[msg.from]=value;deliver(msg.from,value);
+  });
+  net.on('game_event',(event,msg)=>{
+    if(msg.round!==room?.round)return;
+    if(event.kind==='seq_spawn'){room.target=event;room.claim_seq=event.seq}
+    post('event',{...event,from:event.kind==='seq_spawn'?event.from:msg.from});
+  });
+  window.FrameHost={on:(key,fn)=>callbacks[key]=fn,room:()=>room};
+})();

@@ -151,16 +151,17 @@ std::string Config::ini() const {
     return out.str();
 }
 
-IniUpdate::IniUpdate(const fs::path& dir, const Config& settings)
-    : target_(dir / L"VdjGameBridge.ini") {
-    auto bytes = settings.ini();
-    if (bytes.size() > 65536) throw std::length_error("INI exceeds 64 KiB");
+FileUpdate::FileUpdate(const fs::path& dir, const Config& settings)
+    : FileUpdate(dir / L"VdjGameBridge.ini", settings.ini()) {}
+
+FileUpdate::FileUpdate(const fs::path& path, std::string_view bytes) : target_(path) {
+    if (bytes.size() > 65536) throw std::length_error("Configuration exceeds 64 KiB");
     const auto suffix = std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64());
     const fs::path temp = target_.native() + L".tmp-" + suffix;
     backup_ = target_.native() + L".bak-" + suffix;
     existed_ = fs::exists(target_);
     Handle file(CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (!file) winError("Create INI");
+    if (!file) winError("Create configuration");
     DWORD written = 0;
     bool ok = WriteFile(file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr)
            && written == bytes.size() && FlushFileBuffers(file.get());
@@ -175,17 +176,17 @@ IniUpdate::IniUpdate(const fs::path& dir, const Config& settings)
         DeleteFileW(temp.c_str());
         if (existed_ && GetFileAttributesW(target_.c_str()) == INVALID_FILE_ATTRIBUTES)
             MoveFileW(backup_.c_str(), target_.c_str());
-        winError("Write INI", error);
+        winError("Write configuration", error);
     }
 }
 
-IniUpdate::~IniUpdate() { rollback(); }
+FileUpdate::~FileUpdate() { rollback(); }
 
-void IniUpdate::commit() noexcept {
+void FileUpdate::commit() noexcept {
     if (std::exchange(pending_, false) && existed_) DeleteFileW(backup_.c_str());
 }
 
-bool IniUpdate::rollback() noexcept {
+bool FileUpdate::rollback() noexcept {
     if (!pending_) return true;
     const bool restored = existed_
         ? MoveFileExW(backup_.c_str(), target_.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)

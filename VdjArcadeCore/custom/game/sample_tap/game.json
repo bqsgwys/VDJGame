@@ -1,0 +1,11 @@
+{
+  "id": "sample_tap",
+  "name": "极速连点",
+  "version": "1.0.0",
+  "description": "15 秒个人挑战 · 外部双页示例",
+  "supported_modes": ["1p"],
+  "preferred_orientation": "portrait",
+  "screen_page": "screen.html",
+  "play_page": "play.html",
+  "vdj_hooks": { "on_ko_cmd": "", "on_record_cmd": "" }
+}

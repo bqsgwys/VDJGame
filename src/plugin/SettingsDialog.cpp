@@ -1,7 +1,17 @@
 #include "SettingsDialog.h"
 #include "SettingsIds.h"
+#include <roapi.h>
 
 namespace vdj {
+namespace {
+INT_PTR CALLBACK panelProcedure(HWND panel, UINT msg, WPARAM wParam, LPARAM) noexcept {
+    if (msg == WM_COMMAND && LOWORD(wParam) == IDC_LOCAL_OBS && HIWORD(wParam) == BN_CLICKED) {
+        ArcadeEdit::updateLocalControls(panel);
+        return TRUE;
+    }
+    return FALSE;
+}
+}
 SettingsDialog::SettingsDialog(Read read, Apply apply, std::function<void()> hidden)
     : read_(std::move(read)), apply_(std::move(apply)), hidden_(std::move(hidden)),
       thread_([this] { run(); }) {
@@ -17,6 +27,7 @@ void SettingsDialog::run() noexcept {
     // Keep the modeless HWND and its destruction on one thread, even when the
     // SDK invokes OnGetUserInterface and Release on different host threads.
     HMODULE dll = nullptr;
+    const auto apartment = RoInitialize(RO_INIT_SINGLETHREADED);
     static const wchar_t anchor = 0;
     HWND dialog = nullptr;
     if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
@@ -24,8 +35,20 @@ void SettingsDialog::run() noexcept {
         dialog = CreateDialogParamW(dll, MAKEINTRESOURCEW(IDD_BRIDGE), nullptr, procedure,
                                     reinterpret_cast<LPARAM>(this));
     }
+    if (dialog && SUCCEEDED(apartment)) {
+        panel_ = CreateDialogParamW(dll, MAKEINTRESOURCEW(IDD_ARCADE), dialog, panelProcedure, 0);
+        if (panel_) {
+            SetWindowLongPtrW(panel_, GWLP_ID, IDC_ARCADE_PANEL);
+            RECT offset{0, 27, 0, 0};
+            MapDialogRect(dialog, &offset);
+            SetWindowPos(panel_, HWND_TOP, 0, offset.top, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    }
     ready_.request();
-    if (!dialog) return;
+    if (!dialog) {
+        if (SUCCEEDED(apartment)) RoUninitialize();
+        return;
+    }
     HANDLE event = stop_.handle();
     while (!stop_.requested() &&
            MsgWaitForMultipleObjects(1, &event, FALSE, INFINITE, QS_ALLINPUT) == WAIT_OBJECT_0 + 1) {
@@ -39,6 +62,7 @@ void SettingsDialog::run() noexcept {
     }
     DestroyWindow(dialog);
     hwnd_ = nullptr;
+    if (SUCCEEDED(apartment)) RoUninitialize();
 }
 
 void SettingsDialog::display(const Config& c) {
@@ -64,6 +88,62 @@ void SettingsDialog::display(const Config& c) {
 
 void SettingsDialog::status(const std::wstring& message) {
     SetDlgItemTextW(handle(), IDC_STATUS, message.c_str());
+}
+
+void SettingsDialog::switchPage(bool arcade) {
+    if (arcade == arcade_) return;
+    if (arcade && !draft_) {
+        if (!panel_) { status(L"游戏服务设置面板不可用。"); return; }
+        try {
+            auto cfg = read_().current;
+            if (auto current = collect()) cfg = std::move(*current);
+            else return;
+            draft_ = ArcadeEdit::load(cfg, panel_);
+        } catch (...) {
+            status(L"无法读取后端程序旁的 config.json。请检查文件或安装互动游戏版。");
+            return;
+        }
+    }
+    const auto hwnd = handle();
+    for (auto child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+        const int id = GetDlgCtrlID(child);
+        if (id == -1 || id == 65535 || (id >= IDC_ENABLE && id <= IDC_LOGDIR))
+            ShowWindow(child, arcade ? SW_HIDE : SW_SHOWNA);
+    }
+    arcade_ = arcade;
+    RECT size{0,0,arcade ? 288L : 386L,22};
+    MapDialogRect(hwnd, &size);
+    SetWindowPos(GetDlgItem(hwnd, IDC_STATUS), nullptr, 0, 0, size.right, size.bottom, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    ShowWindow(GetDlgItem(hwnd, IDC_IMPORT_OBS), arcade ? SW_SHOWNA : SW_HIDE);
+    ShowWindow(panel_, arcade ? SW_SHOWNA : SW_HIDE);
+    SetDlgItemTextW(hwnd, IDC_ARCADE, arcade ? L"返回桥接设置" : L"游戏服务设置");
+    status(L"保存时会一并应用两页输入并重启后端。还原输入可丢弃两页更改。");
+}
+
+void SettingsDialog::clearArcade() {
+    switchPage(false);
+    draft_.reset();
+    if (panel_) for (auto id : {IDC_ADMIN_PIN, IDC_P1_KEY, IDC_P2_KEY, IDC_OBS_PASSWORD})
+        SetDlgItemTextW(panel_, id, L"");
+}
+
+void SettingsDialog::save(Config c) {
+    try {
+        const auto old = read_().current;
+        const bool portsChanged = old.bridge.pushPort != c.bridge.pushPort || old.bridge.cmdPort != c.bridge.cmdPort;
+        auto edit = draft_;
+        if (!edit && portsChanged) {
+            const auto folder = c.resolved(moduleDirectory()).backend.exePath.parent_path();
+            if (fs::exists(folder / L"config.example.json") && fs::exists(folder / L"config.json"))
+                edit = ArcadeEdit::load(c, nullptr);
+        }
+        if (edit) edit->collect(c, draft_ ? panel_ : nullptr);
+        apply_({std::move(c), std::move(edit)});
+        clearArcade();
+        refresh(true);
+    } catch (...) {
+        status(L"请检查监听地址、超时（至少 100 ms）和后端路径。更换程序时请先还原输入。");
+    }
 }
 
 std::optional<Config> SettingsDialog::collect() {
@@ -120,6 +200,7 @@ void SettingsDialog::refresh(bool force) {
     EnableWindow(GetDlgItem(hwnd, IDC_APPLY), !state.busy);
     EnableWindow(GetDlgItem(hwnd, IDC_RESTART), !state.busy && state.current.backend.enabled);
     EnableWindow(GetDlgItem(hwnd, IDC_RESET), !state.busy);
+    EnableWindow(GetDlgItem(hwnd, IDC_ARCADE), !state.busy);
 }
 
 INT_PTR CALLBACK SettingsDialog::procedure(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) noexcept {
@@ -153,18 +234,26 @@ INT_PTR CALLBACK SettingsDialog::procedure(HWND hwnd, UINT msg, WPARAM wParam, L
         if (msg != WM_COMMAND || HIWORD(wParam) != BN_CLICKED) return FALSE;
         switch (LOWORD(wParam)) {
         case IDC_RESET:
+            self->clearArcade();
             self->display(self->read_().current);
             self->refresh(true);
             return TRUE;
         case IDC_RESTART:
-            self->apply_(std::nullopt);
+            self->apply_({});
             self->refresh(true);
             return TRUE;
         case IDC_APPLY:
-            if (auto config = self->collect()) {
-                self->apply_(std::move(config));
-                self->refresh(true);
-            }
+            if (auto config = self->collect()) self->save(std::move(*config));
+            return TRUE;
+        case IDC_ARCADE:
+            self->switchPage(!self->arcade_);
+            return TRUE;
+        case IDC_IMPORT_OBS:
+            if (!self->arcade_) return TRUE;
+            CheckDlgButton(self->panel_, IDC_LOCAL_OBS, BST_CHECKED);
+            ArcadeEdit::updateLocalControls(self->panel_);
+            try { self->status(ArcadeEdit::importScene(self->panel_)); }
+            catch (...) { self->status(L"已选择本机认证。场景集合不可用，请手动填写源名。"); }
             return TRUE;
         }
     } catch (...) {

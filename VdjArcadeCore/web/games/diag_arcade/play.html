@@ -1,0 +1,59 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<title>脉冲联调 · 手柄</title><script src="/shared/game_sdk.js"></script>
+<style>
+*{box-sizing:border-box;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+body{margin:0;background:radial-gradient(ellipse at 50% 32%,#172d3a,transparent 66%),#0e111a;color:#f2f7ff;font:16px system-ui,sans-serif;--c:#76f2c6}
+main{max-width:510px;margin:auto;height:100dvh;display:flex;flex-direction:column;gap:14px;padding:max(20px,env(safe-area-inset-top)) 20px max(22px,env(safe-area-inset-bottom))}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#abb8d3;font-size:14px}
+header b{border:1px solid var(--c);border-radius:9px;color:var(--c);padding:8px 17px}
+section{display:flex;flex:1;flex-direction:column;justify-content:center;align-items:center;min-height:0}
+label{letter-spacing:4px;color:var(--c);font:700 13px Consolas,monospace}
+#score{font:900 min(26vw,14dvh)/1.15 Consolas,monospace;font-variant-numeric:tabular-nums}
+#song{max-width:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9eacc5}
+button{color:inherit;font:700 18px system-ui,sans-serif;min-height:54px;border-radius:18px;border:1px solid #ffffff20;background:#252e42}
+button:active{transform:scale(.97);filter:brightness(1.2)}
+#add{background:var(--c);color:#0e1720;font-size:28px;height:19dvh}
+#attack{color:#ffb767;background:#35271f;border-color:#ffb76760}
+#ko{color:#ff8996;background:transparent;border-color:#ff89965c}
+#claim{min-height:66px}
+footer{font:13px Consolas,monospace}
+.flash{animation:hit .26s}
+@keyframes hit{50%{box-shadow:inset 0 0 55px #ff7b67}}
+@media(max-height:550px){main{gap:6px;display:grid;grid-template-columns:1fr 1fr}header,footer,section{grid-column:1/-1}#claim,#add{height:auto;min-height:46px}}
+</style></head><body><main>
+<header><b id="role"></b><span>脉冲联调</span><span id="opponent" hidden></span></header>
+<section><label>YOUR SCORE</label><strong id="score">0</strong><div id="song"></div></section>
+<button id="add">+10 分</button><button id="attack" hidden>发攻击波</button><button id="claim">抢当前 Seq <span id="seq">0</span></button><button id="ko">主动 KO</button>
+<footer><span id="mode"></span><span id="seed"></span></footer>
+</main><script>
+const sdk=VdjArcade,$=id=>document.getElementById(id);
+let score=0,started=0,seq=0,timer,done=false;
+function snapshot(){
+ if(done)return;
+ $('score').textContent=score;
+ sdk.sendSnapshot({score,survived_ms:Date.now()-started,seq});
+}
+function halt(){done=true;clearInterval(timer)}
+sdk.onStart(p=>{
+ const role=sdk.getContext().role;
+ $('role').textContent=role.toUpperCase();
+ if(role==='p2')document.body.style.setProperty('--c','#91b8ff');
+ $('mode').textContent=p.mode.toUpperCase();$('seed').textContent='SEED '+p.seed;
+ $('attack').hidden=$('opponent').hidden=p.mode!=='2p';
+ $('opponent').textContent='对手 0';
+ score=p.resumeSnapshot?.score||0;seq=p.seq||0;$('seq').textContent=seq;
+ started=Date.now()-(p.elapsed_ms||0);done=false;snapshot();timer=setInterval(snapshot,500);
+});
+$('add').onclick=()=>{score+=10;snapshot()};
+$('attack').onclick=()=>sdk.sendAttack({power:1});
+$('claim').onclick=()=>sdk.claimSeq(seq);
+$('ko').onclick=()=>{if(!done){sdk.finish({score,survived_ms:Date.now()-started,reason:'ko'});halt();$('ko').disabled=true}};
+sdk.onTrack(t=>$('song').textContent=t.title||'');
+sdk.onOpponentSnapshot(s=>$('opponent').textContent='对手 '+(s.score||0));
+sdk.onGameEvent(e=>{
+ if(e.kind==='seq_spawn'){seq=e.seq;$('seq').textContent=seq;snapshot()}
+ if(e.kind==='attack'){document.body.classList.remove('flash');void document.body.offsetWidth;document.body.classList.add('flash')}
+});
+sdk.onEnd(halt);sdk.onReset(halt);sdk.ready();
+</script></body></html>

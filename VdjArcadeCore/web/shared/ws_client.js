@@ -1,0 +1,90 @@
+(() => {
+  const sinks = new Map();
+  const role = location.pathname.split('/').pop();
+  const params = new URLSearchParams(location.search);
+  const field = role === 'admin' ? 'pin' : 'key';
+  let key = params.get(field) || params.get('key') || sessionStorage.getItem('arc-'+role) || '';
+  let ws, tries = 0, heartbeat, superseded = false, toastTimer;
+  function emit(type, data, raw) {
+    for (const fn of sinks.get(type) || []) fn(data,raw);
+  }
+  function toast(message) {
+    let el = document.getElementById('toast');
+    if (!el) {
+      if (role === 'screen') return;
+      el = document.createElement('div');
+      el.id = 'toast';
+      el.setAttribute('role','status');
+      document.body.append(el);
+    }
+    el.textContent = message;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(()=>el.hidden=true,2600);
+  }
+  function askKey() {
+    let dlg = document.getElementById('access');
+    if (!dlg) {
+      dlg = document.createElement('dialog');
+      dlg.id = 'access';
+      dlg.innerHTML = '<form><strong>请输入访问码</strong><input type="password" autocomplete="off" required aria-label="访问码"><button>连接</button></form>';
+      document.body.append(dlg);
+      dlg.querySelector('form').onsubmit = ev => {
+        ev.preventDefault();
+        key = dlg.querySelector('input').value;
+        sessionStorage.setItem('arc-'+role,key);
+        dlg.close();
+        tries=0;
+        connect();
+      };
+    }
+    dlg.showModal();
+  }
+  function connect() {
+    if (superseded) return;
+    const url = new URL('/ws',location.href);
+    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.searchParams.set('role',role);
+    if (key) url.searchParams.set(field,key);
+    const client = ws = new WebSocket(url);
+    let joined=false;
+    client.onopen=()=>{tries=0;emit('connected',true)};
+    client.onmessage=ev=>{
+      const packet = JSON.parse(ev.data);
+      if (packet.type==='room_state'&&!joined) {
+        joined=true;
+        clearInterval(heartbeat);
+        heartbeat=setInterval(()=>api.send('heartbeat',{}),packet.data.heartbeat_ms||1200);
+      }
+      if (packet.type==='error') toast(packet.data.message);
+      emit(packet.type,packet.data,packet);
+    };
+    client.onclose=async ev=>{
+      if (ws!==client) return;
+      clearInterval(heartbeat);
+      emit('connected',false);
+      if (ev.code===4001) {
+        superseded=true;
+        emit('superseded',true);
+        return;
+      }
+      // A rejected WebSocket handshake hides HTTP status from JS. A plain
+      // GET on this same endpoint distinguishes access denial from offline.
+      if (!joined && role!=='screen') {
+        try {
+          const r=await fetch(url.pathname+url.search,{cache:'no-store'});
+          if(r.status===403){askKey();return}
+        } catch {}
+      }
+      setTimeout(connect,Math.min(8000,350*(2**Math.min(tries++,5)))+Math.random()*150);
+    };
+  }
+  const api=window.ArcadeSocket={
+    role,toast,connect,
+    on(type,fn){if(!sinks.has(type))sinks.set(type,[]);sinks.get(type).push(fn)},
+    send(type,data,round=0){
+      if(ws?.readyState!==WebSocket.OPEN){if(type!=='heartbeat')toast('连接中，请稍后再试');return false}
+      ws.send(JSON.stringify({type,data,round}));return true;
+    }
+  };
+})();

@@ -202,7 +202,7 @@ public:
                 state_.pid = session_ ? session_->pid() : 0;
                 return state_;
             },
-            [this](std::optional<Config> settings) {
+            [this](SettingsChange settings) {
                 std::lock_guard lock(mutex_);
                 if (closing_.requested() || state_.busy) return;
                 pending_ = std::move(settings);
@@ -258,7 +258,8 @@ private:
         }
     }
 
-    std::wstring apply(std::optional<Config> request) {
+    std::wstring apply(SettingsChange change) {
+        const auto& request = change.plugin;
         const auto previous = state_.current;
         auto next = request.value_or(previous);
         auto resolved = next.resolved(dir_);
@@ -289,10 +290,15 @@ private:
                 return L"推送端口不可用，当前配置未变。";
             }
         }
-        std::unique_ptr<IniUpdate> update;
+        std::unique_ptr<FileUpdate> update, arcade;
         if (request) {
-            try { update = std::make_unique<IniUpdate>(dir_, next); }
-            catch (...) { return L"无法写入 INI，请检查插件目录权限或配置长度。"; }
+            try {
+                if (const auto& json = change.arcade) {
+                    if (!json->unchanged()) return L"config.json 已被外部修改。请还原输入后重试。";
+                    arcade = std::make_unique<FileUpdate>(json->path, json->updated);
+                }
+                update = std::make_unique<FileUpdate>(dir_, next);
+            } catch (...) { return L"无法写入配置，请检查插件目录权限或配置长度。"; }
         }
         std::unique_ptr<Session> old;
         {
@@ -307,13 +313,15 @@ private:
             fresh->start(true);
             if (!fresh->startupOK(closing_)) throw std::runtime_error("Backend startup failed");
             if (update) update->commit();
+            if (arcade) arcade->commit();
             std::lock_guard lock(mutex_);
             session_ = std::move(fresh);
             state_.current = std::move(next);
             return request ? L"已保存并应用配置。" : L"后端已重启。";
         } catch (...) {
             fresh.reset();
-            const bool restored = !update || update->rollback();
+            const bool iniRestored = !update || update->rollback();
+            const bool restored = (!arcade || arcade->rollback()) && iniRestored;
             if (closing_.requested()) return {};
             try {
                 auto fallback = std::make_unique<Session>(host_, previous.resolved(dir_));
@@ -324,7 +332,7 @@ private:
                 return L"服务重启失败，原服务也无法启动。请检查日志后重试。";
             }
             return restored ? L"启动失败，已恢复原配置。请检查后端路径、参数和端口。"
-                            : L"服务启动失败，INI 恢复失败。请检查插件目录的备份。";
+                            : L"服务启动失败，配置恢复失败。请检查插件目录的备份。";
         }
     }
 
@@ -336,7 +344,7 @@ private:
     std::condition_variable wake_;
     SettingsState state_;
     bool hidden_ = false;
-    std::optional<Config> pending_;
+    SettingsChange pending_;
     std::unique_ptr<Session> session_;
     std::unique_ptr<SettingsDialog> dialog_;
     std::thread worker_;

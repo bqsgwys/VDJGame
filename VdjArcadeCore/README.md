@@ -1,0 +1,241 @@
+# VdjArcadeCore
+
+Windows x64 单文件互动游戏服务。VirtualDJ 提供曲目状态，OBS 合成大屏，手机计算游戏，Go 负责房间、中继、结算和设备协调。内置的 `diag_arcade` 可独立运行。发行包另带 `custom/game/sample_tap`，用来验证外部单人游戏可以随时装入。
+
+## 首次部署
+
+1. 完整解压 [Windows 整合包](../releases/VdjGameBridge-Arcade-1.0.0-win-x64.zip)，退出 VirtualDJ，双击 `install.bat`。若使用自定义目录，可运行 `install.bat -HomeFolder "D:\VirtualDJ"`。指定包含 `Plugins64` 的数据目录。程序本体可以位于 `D:\Program Files\VirtualDJ`。安装目录下的 `Plugins64\AutoStart\backend` 是下文的服务目录。
+2. 检查已安装的 `backend\config.json`。默认 `http.listen` 是 `0.0.0.0:8080`，`admin_pin`、`p1_key`、`p2_key` 都为空。**请只使用可信的专用热点。** 能连到该端口的人默认可以接管玩家、改演出信息或发送 VDJScript。建议为三个角色分别设置访问码。页面会弹出输入框，可直接收藏不含口令的地址。HTTP 为明文，请勿映射至公网。只在电脑预演时可将监听地址改为 `127.0.0.1:8080`。
+3. 手机首次接入前，在解压目录右键 **以管理员身份运行 `allow_firewall.bat`**，放行专用与公用网络入站 TCP 8080。VDJ 静默启动时可能没有系统询问弹窗。脚本先删除同名规则再添加，可重复执行。使用自定端口时，在管理员终端执行 `allow_firewall.bat 9000`，同时更新 HTTP 监听和全部访问地址。停用时运行 `remove_firewall.bat` 或 `remove_firewall.bat 9000`。安装与卸载脚本均不改防火墙。规则按端口生效，其他占用该端口的程序也会受影响。
+4. 依照下一节配置 OBS，浏览器源名称与 `obs.screen_source_name` 保持一致，默认 `Game_Screen`。启动 VirtualDJ 和 OBS，先后顺序不限。仅测试控台和手机时可关闭 OBS。
+5. 电脑开启 Windows 移动热点，两台手机和场控手机加入。热点主机地址通常为 `192.168.137.1`，实际以 `ipconfig` 中热点网卡的 IPv4 地址为准。将下表前三个地址分别添加到对应手机主屏幕，演出时保持页面在前台并关闭自动锁屏。
+
+| 设备 | 示例地址 | 用途 |
+| --- | --- | --- |
+| 场控 | `http://192.168.137.1:8080/admin` | 选择游戏、开局、待机和演出信息 |
+| 1 号手机 | `http://192.168.137.1:8080/play/p1` | 固定 P1，打开新页面即可接管 |
+| 2 号手机 | `http://192.168.137.1:8080/play/p2` | 固定 P2，可单独发起单人局 |
+| 本机 OBS | `http://127.0.0.1:8080/screen` | 透明大屏，无交互控件 |
+| 本机浏览器 | `http://127.0.0.1:8080/api/games` | 游戏目录与告警，便于排错 |
+
+### OBS 单场景
+
+- 设置 1920 × 1080 基础画布。新建场景 `Main`，下层放名为 `VDJ_Spout` 的 VJ 输入，上层放名为 `Game_Screen` 的浏览器源。两个源放在同一场景的顶层，名称大小写与配置一致。
+- 浏览器源宽 1920、高 1080，使用上表本机网址，保持背景透明。不要在来源 CSS 中增加实色背景。建议关闭“不可见时关闭源”，保持一个在线的大屏。底层可加名为 `GameBlur` 的模糊滤镜，初始关闭。
+- 在 OBS 的 WebSocket 服务器设置启用 v5。默认 `obs.use_local_config=true`、`obs.url=ws://127.0.0.1:4455`、`obs.password` 为空。三项同时满足时，每次连接都从 `%APPDATA%\obs-studio\plugin_config\obs-websocket\config.json` 读取实际端口及认证信息。凭据仅在本机 Go 进程内用于回环连接，不回填到表单、游戏配置、日志或网页。配置不可用时尝试默认地址。不会替你开启 OBS 服务器或改动 OBS 文件。
+- 便携版、命令行覆盖或自定义 OBS 地址请取消“自动读本机端口和认证”，手填地址与认证。手填的内容会保存到游戏配置文件，请妥善保管。使用其他地址或已手填密码时，服务不会把本机 OBS 凭据传给该地址。代码直连 OBS，不读取系统代理。缺少滤镜时照常运行，要求模糊的区域会用网页遮罩补暗。
+- 在 VirtualDJ 齿轮设置中点 **游戏服务设置 → 从 OBS 读取**。它勾选本机认证，读取 OBS 上次保存的节目场景，尝试识别当前场景中唯一的 Spout 源、模糊滤镜和网址以 `/screen` 结尾的浏览器源。未找到或有多个候选时保留该项原值。先核对名称再点 **保存并重启后端**。正在编辑但尚未写入磁盘的 OBS 场景、分组或嵌套场景中的源可能要手动填写。
+- 每次收到 `Identified`，包括断线重连，Hub 检查是否已有 `screen` 连接。仅当没有连接、`auto_refresh_screen` 为真且源名非空时，才发 `PressInputPropertiesButton`，属性 `refreshnocache`。这样先打开 OBS 出现的错误页也能恢复。任何在线的 `/screen` 预览页都会阻止自动刷新。需要强制刷新时，在“调试与维护”点“手动刷新 OBS 大屏源”。找不到浏览器源时仅记录一次日志。
+- `GetSceneItemId` 在重连时重新查询，成功后重放最新布局。目标变化时从当前帧开始新的 `easeOutCubic` 补间，默认 300 ms、60 Hz，锚点 `alignment=5` 与 `boundsAlignment=0`。连续变化会抢占前一次动画。浏览器源始终铺满画布，只有下层 VJ 输入跟随槽位移动。
+
+### 与 VdjGameBridge 整合
+
+若已有插件，也可将独立构建的 `dist` 目录内容放进 `Plugins64\AutoStart\backend\`。请先退出 VirtualDJ，备份已有配置和游戏。使用本仓库安装脚本的机器建议用整合包升级，保持安装清单与文件一致。升级保留修改过的 INI 和 `config.json`，卸载会将修改过的配置备份为带时间戳的 `.bak`。用户新增的游戏、演出信息和纪录保留。
+
+在 VirtualDJ 的 **Master 效果列表 → AutoStart → VdjGameBridge 齿轮** 查看设置。程序为 `backend\game_server.exe`，工作目录为 `backend`，启用自动启动和隐藏窗口，退出等待 1500 ms。点“游戏服务设置”可调整手机监听地址、场控和玩家口令、OBS 及开局和超时选项。“保存并重启后端”一并应用两页输入，UDP 端口从桥接页同步。检测到新服务启动失败会尝试恢复两份文件与原服务。高级选项手动编辑 `config.json` 后可点“仅重启后端”。切换游戏、热重载和发布演出信息都不需要重启服务。
+
+| 方向 | 端口与内容 |
+| --- | --- |
+| 插件 → Go | 回环 UDP 19527，UTF-8 `track_state` 及 `vdj_shutdown` |
+| Go → 插件 | 回环 UDP 19528，`{"cmd":"..."}`，含 JSON 包装最多 512 字节 |
+| 手机或 OBS → Go | HTTP 和 WebSocket 共用 TCP 8080 |
+
+`track_state` 包含 `deck, playing, position, title, artist, bpm, elapsed, remain, filepath, ts_ms`。BPM 支持数字和字符串，解析失败使用 120。状态可能含本机曲目路径。接收 VDJScript 需在插件内启用反向控制，指令可能出声，演出前单独测试。每次 KO 及刷新纪录时分别使用 `vdj_hooks.on_ko_cmd` 和 `vdj_hooks.on_record_cmd`，空字段回退到 `vdj` 下对应配置。两级都为空时不发指令。
+
+收到关闭包、SIGINT 或 SIGTERM 后停止监听，取消补间，并行尝试恢复全屏、关闭滤镜和落盘。OBS 恢复最多等 300 ms，进程清理预算 880 ms，为插件的 1500 ms 关闭窗口留有余量。排查自启问题可查 `%LOCALAPPDATA%\VdjGameBridge\logs\backend.log` 和 `bridge.log`。如单独双击 EXE 排错，先停用插件管理的后端，以免端口冲突。
+
+## 演出与房间
+
+![双人联调与 VJ 预览底图](docs/dual.png)
+
+[手机控台](docs/admin-mobile.png) · [桌面控台](docs/admin-desktop.png) · [单人游戏转播](docs/external.png) · [空闲手机观战](docs/spectator.png)
+
+手机控台默认单列，宽屏从 800 px 起双列。顶部从左至右显示 VDJ、OBS、P1、P2。绿色表示在线。局势区按当前游戏能力启用 1P / 2P 按钮，可指定 1P 槽位。切换游戏会回到待机，强制开局会重置当前局。调试区默认收起，角标显示有问题的游戏包数量。里面还可查看 `vj_layout`、注入 Mock 曲目、发送测试指令、模拟 VJ 底图、刷新 OBS 和清纪录。真实 UDP 到来会取代 Mock 输入。
+
+编辑本场名单后，点 DJ 标签即可切换名字和副标题。发布公告或手填歌曲后立即同步。清空手动歌名即完全恢复自动跟随，歌手和 BPM 一并恢复。DJ、歌牌和公告都根据槽位与内容自动显隐。**脱机预览底图只用于调试，演出前关闭。**
+
+- `STANDBY` 下无活跃玩家。手机可直接开单人局，另一台在线或已准备都不会阻塞。手机双人开局需要两人在线且均点“准备”，再次点击取消。`room.allow_player_start=false` 可将开局权收归场控。
+- `PLAYING` 下场控自动单人优先 P1，只有 P2 在线时选 P2。手机启动则由发起者参战。双人局固定为 P1 和 P2。空闲手机仅显示参战者分数与歌牌。服务端只处理活跃玩家的游戏消息，初始 `claim_seq=0`，共享种子为 uint32。
+- 同槽位新连接会关闭旧页，旧页收到 4001 后停止抢连。新页补齐房间、演出、曲目、目录、OBS 状态和最近快照。普通掉线使用指数退避重连。活跃玩家断开或没有心跳达 5000 ms 自动结束或判负，空闲玩家下线不影响单人局。
+- `RESULT` 保留大屏终局画面。单人只显示分数、存活时间和新纪录。双人首个 KO 后等待 200 ms，窗口内双方均 KO 判平局，否则另一方获胜。默认 8000 ms 后卸载游戏，清准备状态，恢复待机全屏和默认槽位。
+- 配置、`show_state.json` 与 `records.json` 均相对 EXE。配置缺失时使用 [默认模板](config.example.json)。后两者以同目录临时文件写入、同步、关闭和重命名保存。每个游戏按单人最高分留纪录，同分取更长存活时间。离线结束不刷新纪录。纪录跨重启保留，下一场前由场控确认清除。
+
+## 外部双页游戏包（纯 1P / 1P~2P）与 `data-slot` 占位开发指南
+
+### 1. 从范例建立目录
+
+纯单人复制 [sample_tap](custom/game/sample_tap)，双模式参考 [diag_arcade](web/games/diag_arcade)。只需发布静态文件，无需编译 Go。
+
+~~~text
+backend/
+  game_server.exe
+  config.json
+  custom/
+    game/
+      my_game/
+        game.json
+        screen.html
+        play.html
+        assets/
+    web/                 可选，按 web/ 下相同的路径覆盖壳子
+~~~
+
+~~~json
+{
+  "id": "my_game",
+  "name": "我的游戏",
+  "version": "1.0.0",
+  "description": "点按得分，结束时提交分数",
+  "supported_modes": ["1p"],
+  "preferred_orientation": "portrait",
+  "screen_page": "screen.html",
+  "play_page": "play.html",
+  "vdj_hooks": { "on_ko_cmd": "", "on_record_cmd": "" }
+}
+~~~
+
+- `id` 必须与一级目录名相同，只能使用小写 ASCII 字母、数字、下划线、短横线。`name` 不可空。有效的外部同 ID 游戏优先于内置版本，移出目录并重载即可回退。
+- `supported_modes` 缺失或为空时默认 `["1p"]`。双模式写 `["1p","2p"]`，也可仅写 `["2p"]`。`preferred_orientation` 可选 `portrait`、`landscape`、`any`，仅为元数据，游戏页自行适配横竖屏。
+- 页面文件默认 `screen.html` 和 `play.html`，可改用游戏目录内其他相对路径。请用正斜杠，勿放入绝对路径、隐藏文件、符号链接或目录联接。清单使用 UTF-8 JSON，最大 64 KiB。损坏包跳过并进入 `warnings`。
+- 在控台点“热重载外部游戏”。`GET /api/games` 返回 `games` 和 `warnings`。每个项目有 `source`、`base_url`、`screen_url`、`play_url`、`revision`。外部资源在 `/custom/game/<id>/`，内置资源在 `/builtin/game/<id>/`，文件返回 `Cache-Control: no-store`。游戏页 URL 带最新修改时间生成的 `?v=`。进行中的 iframe 保持原局，下一局采用新目录。升级期间不要直接移除正在使用的资源。
+- 壳子覆盖遵循 `custom/web/admin/index.html`、`custom/web/shared/...`、`custom/web/games/diag_arcade/...` 等相同路径。壳子与场控具有同源权限，只能安装可信文件。外部包也能声明 VDJScript，部署前请审阅。
+
+### 2. 纯 1P 手机页
+
+游戏在 `sandbox="allow-scripts"` 的 iframe 中运行。不要读取父页面或自行连接房间 WebSocket。两页都先引入 `/shared/game_sdk.js`，注册回调后调用一次 `ready()`。在 `onStart` 后使用准确的槽位和模式。单人局可能由 P2 发起。
+
+~~~html
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script src="/shared/game_sdk.js"></script>
+<style>
+  * { touch-action:none; user-select:none; -webkit-user-select:none; overscroll-behavior:none }
+  button { min-height:70px; width:100%; font-size:24px }
+</style>
+<button id="tap" disabled>加分</button>
+<button id="finish" disabled>结束</button>
+<script>
+const sdk = window.VdjArcade
+const tap = document.querySelector('#tap'), end = document.querySelector('#finish')
+let score, start
+function state() {
+  return {score, survived_ms: Math.floor(performance.now() - start)}
+}
+function publish() {
+  tap.textContent = '加分 · ' + score
+  sdk.sendSnapshot(state())
+}
+function stop() { tap.disabled = end.disabled = true }
+sdk.onStart(p => {
+  score = p.resumeSnapshot?.score ?? 0
+  start = performance.now() - (p.elapsed_ms || 0)
+  tap.disabled = end.disabled = false
+  publish()
+})
+tap.onclick = () => { score++; publish() }
+end.onclick = () => { stop(); sdk.finish({...state(), reason:'done'}) }
+sdk.onEnd(stop)
+sdk.onReset(stop)
+sdk.ready()
+</script>
+~~~
+
+快照是可独立还原的 JSON 对象。请附上整数 `score`、`survived_ms` 供观战、断线和结算使用，其余字段自行定义。每条 WebSocket 消息上限 128 KiB。连续画面建议合并为每秒 10 至 20 次快照，大屏本地插值。游戏物理、难度、计分与结束条件都在前端完成。
+
+### 3. 大屏页与自动槽位
+
+~~~html
+<!doctype html>
+<meta charset="utf-8">
+<script src="/shared/game_sdk.js"></script>
+<style>
+  body { margin:0; background:transparent; color:white; font:42px system-ui }
+  main { display:grid; height:100vh; grid-template-columns:1fr 2fr;
+         grid-template-rows:140px 1fr 90px; gap:16px }
+  [data-slot=notice] { grid-column:1/-1 }
+  output { background:#151824; padding:48px }
+</style>
+<main>
+  <div data-slot="dj" data-variant="badge"></div>
+  <div data-slot="track" data-variant="bar" data-align="right"></div>
+  <output>0</output>
+  <div data-slot="vj" data-fit="inner" data-dim="0.15"></div>
+  <div data-slot="notice" data-variant="pill" data-align="center"></div>
+</main>
+<script>
+const sdk = window.VdjArcade
+sdk.onPlayerSnapshot((slot, s) => {
+  document.querySelector('output').textContent = slot.toUpperCase() + ' · ' + s.score
+})
+sdk.ready()
+</script>
+~~~
+
+每种槽位放一个有实际尺寸的元素。布局由普通 CSS 控制。SDK 监听 DOM 变化、属性变化、窗口和槽位尺寸，经动画帧合并、去重后，换算为 1920 × 1080 逻辑坐标。纯 transform 动画中如需要持续跟踪，可在动画帧调用 `syncSlots()`。VJ 区域应保持透明，游戏在该区域画不透明背景会遮住真实视频。
+
+| 槽位 | 属性 | 生效条件 |
+| --- | --- | --- |
+| `vj` | `data-fit="inner\|outer\|stretch"`、`data-blur`、`data-dim`、`data-visible` | 分别对应等比内接、等比外接、拉伸。默认 inner、false、0、true。dim 范围 0 至 1。缺槽时恢复 1920 × 1080 全屏、可见、无滤镜 |
+| `dj` | `data-variant="badge\|bar\|minimal"` | 槽位存在且 DJ 名非空 |
+| `track` | `data-variant="card\|bar\|ticker"` | 槽位存在且有效歌名非空，BPM 律动和进度随曲目更新 |
+| `notice` | `data-variant="banner\|pill"` | 槽位存在且公告非空 |
+
+后三种可用 `data-align="left|center|right"`。加上 `data-custom="true"` 后该项由游戏页自绘，壳子会隐藏对应浮层。例如自绘曲目时，使用 `sdk.onTrack(t => { box.textContent = t.title?.trim() ? t.title : '' })` 并在标题为空时隐藏装饰。可参考 [极速连点大屏](custom/game/sample_tap/screen.html)。请用 `textContent` 渲染外来文本。
+
+### 4. 双模式扩展与 SDK 速查
+
+把清单改为 `["1p","2p"]`。在 `onStart` 依据 `mode` 和 `activePlayers` 创建一块或两块计分板，以相同 `seed` 初始化可复现的随机过程。只在双人时显示攻击按钮与对方预览，按槽位区分画面。各手机仅提交自己结束时的结果，胜负由服务端判定。抢点玩法将收到的 `seq` 作为下一次 `claimSeq` 参数，不要在手机上提前递增。
+
+| 能力 | 方法与数据 |
+| --- | --- |
+| 通用 | `ready()`、`getContext()` 返回 `role, gameId, baseUrl, mode, phase, activePlayers, round`。`getTrack()`、`getShowState()` 读取当前数据。`assetUrl("assets/badge.svg")` 解析包内 URL |
+| 生命周期 | `onStart(fn)` 收到 `seed, mode, activePlayers, track, showState, records`，另有 `seq, elapsed_ms, resumeSnapshot`。`onEnd(result => ...)` 进入结算，`onReset(fn)` 释放计时器和动画 |
+| 内容与事件 | `onTrack(fn)`、`onShowState(fn)`、`onGameEvent(fn)`。`attack` 附来源 `from`。`seq_spawn` 含 `from, seq, x, y`，坐标在 [0,1) 内 |
+| 手机 | `sendSnapshot(obj)`、`finish({score, survived_ms, reason})`。可选 `claimSeq(int)`。双人可用 `sendAttack(obj)` 和 `onOpponentSnapshot(fn)` |
+| 大屏 | `onPlayerSnapshot((slot,data) => ...)`、`syncSlots()`、`playSfx(name)`。仅大屏播放 `tick`、`attack`、`ko`、`record` 四种合成提示音 |
+
+单独在浏览器打开游戏页 URL 可脱机预览，SDK 默认模拟 P1 和种子 1，`screen.html` 自动识别大屏。使用自定义大屏文件名时可附加 `?role=screen`。脱机状态没有真实对手或 OBS 控制。沙箱中的游戏不能依赖同源存储，需要恢复的局内状态放入快照。SDK 回调注册返回取消订阅函数。
+
+### 5. 接入检查清单
+
+- [ ] 目录与 `id` 一致，清单、双页和资源可访问，热重载后目录无新增告警，修改文件后 `revision` 更新。
+- [ ] 两页引入 SDK 并调用 `ready()`，以 `onStart` 开局，以 `onEnd` 和 `onReset` 清理。快照可重绘，可在新手机接管时恢复。
+- [ ] 纯 1P 只写自己的输入、快照和结束。分别用 P1 与 P2 开局，确认另一台观战且不能干扰。结算无胜负标签。
+- [ ] 双模式再测双方准备、共享种子、对手快照、攻击和抢点去重，验证单方 KO 与双 KO。双人功能不应阻塞单人开局。
+- [ ] 大屏测试空内容、无槽、自绘、自动回退和待机还原。在控台检查实测坐标，切换场景来源前确认没有额外的 `/screen` 预览页。
+
+## 消息与维护
+
+壳子连接 `/ws?role=screen|p1|p2|admin`。玩家可加 `key`，场控可加 `pin`。消息包含 `type`、`data`，服务端补充 `from`、毫秒 `ts` 和局号 `round`。壳子为游戏消息带上局号，过期消息被丢弃。游戏包只需使用 SDK。
+
+| 方向 | 消息 |
+| --- | --- |
+| 服务端 → 各端 | `room_state`、`show_state`、`vdj_track`、`obs_status`、`games_reloaded`、`vj_layout` |
+| 大屏 → 服务端 | `vj_layout`，含 `x, y, w, h, fit, blur, dim, visible` |
+| 手机 → 服务端 | `player_start_1p`、`player_ready`、`snapshot`、`game_event`。事件 `kind` 可为 `attack`、`claim_seq`、`finish` |
+| 场控 → 服务端 | `admin_cmd` 的 `data.action` 为 `select_game`、`start_1p`、`start_2p`、`standby`、`reload_games`、`clear_records`、`update_show`、`debug_vj_preview`、`mock_vdj`、`send_vdj`、`refresh_obs_screen` |
+| 各端 → 服务端 | `heartbeat`，周期由 `room_state.heartbeat_ms` 给出 |
+
+## 构建与验收
+
+需要 Windows x64、Go 1.22+。运行时不需要 Python、Node 或额外 DLL。Go 仅依赖标准库和 Gorilla WebSocket。Go 1.24 起文件打开会额外使用 [os.OpenInRoot](https://pkg.go.dev/os#OpenInRoot)。在 `VdjArcadeCore` 下执行以下 PowerShell 命令。
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
+~~~
+
+脚本先运行 Go 测试，输出 `dist\game_server.exe`、配置模板、首次生成的默认 `config.json`、`custom\game\sample_tap` 和两个防火墙脚本。重复构建保留已有的 `dist\config.json`。开发配置与状态文件不进 Git。仅构建单文件时可单独运行以下命令。
+
+~~~powershell
+$env:CGO_ENABLED = '0'
+$env:GOOS = 'windows'
+$env:GOARCH = 'amd64'
+go test -v ./...
+go vet ./...
+go build -ldflags="-s -w" -o dist/game_server.exe ./cmd/game_server
+~~~
+
+测试使用临时目录、回环 UDP、真实 WebSocket 和本地模拟 OBS。Windows 批处理测试用替身记录命令参数，不改变防火墙。可选的 `node tests/browser.cjs` 需要本机 Chrome 和测试用 `playwright-core`。它在隔离端口启动编译出的 EXE，运行四个页面、检查真实透明度和触控尺寸、执行 15 秒外部游戏，在 `tmp` 留下截图后发送关闭包。
+
+从仓库根目录运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\pack_release.ps1 -Arcade` 可同时编译、测试插件和服务并生成 `dist\VdjGameBridge_Arcade.zip`。整合包始终使用干净的配置模板，不导出开发机上的本地配置和演出记录。插件编译前提见 [主工程文档](../README.md)。

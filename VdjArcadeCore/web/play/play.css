@@ -1,0 +1,22 @@
+*{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+body{--team:var(--mint);background:radial-gradient(ellipse at 50% 34%,#17333170,transparent 58%),#10131b;overflow:hidden}
+body.p2{--team:var(--blue);background:radial-gradient(ellipse at 50% 34%,#172c5170,transparent 58%),#10131b}
+main{width:min(100%,510px);height:100dvh;display:flex;flex-direction:column;justify-content:space-between;gap:14px;margin:auto;padding:max(20px,env(safe-area-inset-top)) 22px max(22px,env(safe-area-inset-bottom))}
+header,footer{display:flex;gap:13px;align-items:center}
+#slot{padding:5px 14px;font-size:17px;background:var(--team);color:#12161d;border-radius:8px}
+#record{margin-left:auto;font-size:13px;font-weight:600;color:var(--gold)}
+section{text-align:center}
+.hero{height:clamp(90px,30dvh,255px);color:var(--team)}
+.hero svg{height:100%;max-width:100%;filter:drop-shadow(0 9px 24px #69ecbf36)}
+.kicker{letter-spacing:.15em;font-size:13px;font-weight:800;color:var(--team)}
+h1{font-size:clamp(26px,8.4vw,42px);margin:9px 0 6px;letter-spacing:-.025em}
+p{font-size:14px;color:var(--muted)}#hint{min-height:1.5em}
+#actions{display:grid;gap:12px;margin-top:clamp(12px,4dvh,38px)}
+button{min-height:60px;font-size:19px;border-radius:15px}
+#solo{color:#13181d;background:var(--team);border-color:transparent}
+#duo.on{color:var(--team);border-color:currentColor}
+footer{padding:15px 8px 3px;border-top:1px solid var(--line)}
+footer div:last-child{min-width:0}
+#song,#artist{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#game{position:fixed;inset:0;width:100%;height:100dvh;border:0}
+@media(max-height:600px){.hero{display:none}#actions{grid-auto-flow:column}button{min-height:49px}}

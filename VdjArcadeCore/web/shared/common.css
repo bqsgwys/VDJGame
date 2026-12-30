@@ -1,0 +1,22 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0e1017;--card:#191c26;--field:#10131c;--line:#303440;--paper:#f4f5fa;--muted:#a0a7bb;--mint:#76f2c6;--gold:#ffcf62;--blue:#91b8ff;--ruby:#ff848c;font:16px/1.45 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;color:var(--paper);background:var(--bg)}
+body,h1,h2,h3,p{margin:0}body{min-height:100dvh}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit;border:1px solid var(--line);border-radius:11px;min-width:0;min-height:48px;background:var(--field);padding:10px 13px}
+button,select,summary{cursor:pointer}button{font-weight:650;background:#282d3c;transition:background .16s,transform .1s,filter .15s}
+button:hover:not(:disabled){filter:brightness(1.13)}button:active:not(:disabled){transform:scale(.975)}
+button:disabled{opacity:.36;cursor:not-allowed}
+input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+input::placeholder{color:#858ca1}input,select{width:100%}
+[hidden]{display:none!important}
+.mono{font-family:Consolas,"SFMono-Regular",monospace;font-variant-numeric:tabular-nums}
+.mark{display:inline-flex;gap:3px;transform:skewX(-16deg);align-items:center;flex:none}
+.mark:before,.mark:after,.mark i{content:"";background:var(--gold);width:6px;height:22px;border-radius:1px}
+.mark:before{height:14px}.mark:after{height:18px}
+.led{display:inline-flex;align-items:center;gap:.5em;white-space:nowrap;color:var(--muted);font-size:13px;font-weight:700}
+.led:before{content:"";height:7px;width:7px;background:#636b81;border-radius:50%}
+.led.on{color:var(--paper)}.led.on:before{background:var(--mint);box-shadow:0 0 9px #76f2c68c}
+#toast{position:fixed;z-index:40;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:12px 20px;max-width:93vw;background:#faf9ef;color:#161720;font-size:14px;border-radius:13px;box-shadow:0 5px 40px #0006;white-space:pre-wrap;overflow-wrap:anywhere}
+#access{margin:auto;width:min(380px,90vw);border:1px solid var(--line);background:var(--card);padding:22px;border-radius:20px}
+#access::backdrop{background:#080912dd}
+#access form{display:grid;gap:14px}
+#access button{color:#15171d;background:var(--gold)}

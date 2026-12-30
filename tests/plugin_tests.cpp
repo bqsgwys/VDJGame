@@ -230,11 +230,113 @@ void testSettings(const fs::path& source, const fs::path& service) {
     CHECK(read(dir.path / "stops") == "xxx");
     UdpTransport reclaimed(newPort);
 }
+
+void testArcade(const fs::path& source, const fs::path& service) {
+    TempDir dir;
+    const auto dll = dir.path / L"VdjGameBridge.dll";
+    const auto backend = dir.path / L"backend";
+    const auto json = backend / L"config.json";
+    const auto ini = dir.path / L"VdjGameBridge.ini";
+    const auto fixtures = dir.path / L"obs-studio";
+    CHECK(SetEnvironmentVariableW(L"APPDATA", dir.path.c_str()));
+    fs::create_directories(fixtures / L"basic/scenes");
+    fs::create_directories(fixtures / L"plugin_config/obs-websocket");
+    write(fixtures / L"user.ini", "[Basic]\nSceneCollectionFile=测试\n");
+    write(fixtures / L"plugin_config/obs-websocket/config.json", R"({"server_password":"fixture-only","server_port":4455})");
+    write(fixtures / L"basic/scenes/测试.json", R"({"current_program_scene":"演出","sources":[
+        {"name":"演出","id":"scene","settings":{"items":[{"name":"投影"},{"name":"VJ"},{"name":"Other"}]}},
+        {"name":"投影","id":"browser_source","settings":{"url":"http://127.0.0.1:8080/screen?v=1"}},
+        {"name":"Other","id":"browser_source","settings":{"url":"http://127.0.0.1:8080/admin"}},
+        {"name":"VJ","id":"spout_capture","filters":[{"name":"柔焦","id":"blur_filter"}]},
+        {"name":"Unrelated","id":"spout_capture"}]})");
+    fs::create_directory(backend);
+    fs::copy_file(source, dll);
+    fs::copy_file(service, backend / L"game_server.exe");
+    Config cfg;
+    cfg.bridge.deck = "2";
+    cfg.bridge.pushPort = UdpTransport().port();
+    cfg.bridge.cmdPort = UdpTransport().port();
+    cfg.logging.directory = L"logs";
+    cfg.backend.autoRestart = false;
+    write(ini, cfg.ini());
+    write(json, std::string(R"({"http":{"listen":"127.0.0.1:0"},"obs":{"enabled":false,"auto_refresh_screen":false},)") +
+        R"("vdj":{"udp_listen":"127.0.0.1:)" + std::to_string(cfg.bridge.pushPort) + R"("},"extra":"keep"})");
+    fs::copy_file(json, backend / L"config.example.json");
+    Module module(dll);
+    Host host;
+    auto plugin = module.create(host);
+    TVdjPluginInterface8 ui{};
+    CHECK(plugin->OnGetUserInterface(&ui) == S_OK);
+    HWND hwnd = ui.hWnd;
+    auto click = [&](int id) { SendDlgItemMessageW(hwnd, id, BM_CLICK, 0, 0); };
+    auto text = [](HWND h, int id) {
+        wchar_t buf[256]{};
+        GetDlgItemTextW(h, id, buf, 256);
+        return std::wstring(buf);
+    };
+    auto wait = [&] {
+        eventually([&] {
+            SendMessageW(hwnd, WM_TIMER, 1, 0);
+            return IsWindowEnabled(GetDlgItem(hwnd, IDC_APPLY)) && text(hwnd, IDC_PID).find(L"PID") != std::wstring::npos;
+        }, 9000);
+    };
+    wait();
+    const auto pid = text(hwnd, IDC_PID);
+    HWND panel = GetDlgItem(hwnd, IDC_ARCADE_PANEL);
+    CHECK(panel);
+    click(IDC_ARCADE);
+    CHECK(text(panel, IDC_HTTP_LISTEN) == L"127.0.0.1:0");
+    CHECK(IsDlgButtonChecked(panel, IDC_LOCAL_OBS) == BST_CHECKED);
+    CHECK(!IsWindowEnabled(GetDlgItem(panel, IDC_OBS_PASSWORD)));
+    CHECK(IsDlgButtonChecked(panel, IDC_OBS_AUTO) == BST_UNCHECKED);
+    click(IDC_IMPORT_OBS);
+    CHECK(text(panel, IDC_OBS_SCENE) == L"演出");
+    CHECK(text(panel, IDC_OBS_SCREEN) == L"投影");
+    CHECK(text(panel, IDC_OBS_FILTER) == L"柔焦");
+    CHECK(text(panel, IDC_OBS_SOURCE) == L"VJ");
+    CHECK(text(panel, IDC_OBS_PASSWORD).empty());
+    SetDlgItemInt(panel, IDC_OFFLINE, 6000, FALSE);
+    CheckDlgButton(panel, IDC_OBS_AUTO, BST_CHECKED);
+    click(IDC_ARCADE);
+    const auto newPort = UdpTransport().port();
+    SetDlgItemInt(hwnd, IDC_PUSH, newPort, FALSE);
+    click(IDC_APPLY);
+    wait();
+    CHECK(text(hwnd, IDC_STATUS).find(L"已保存") != std::wstring::npos);
+    CHECK(text(hwnd, IDC_PID) != pid);
+    const auto saved = read(json);
+    CHECK(saved.find("fixture-only") == std::string::npos);
+    CHECK(saved.find("keep") != std::string::npos && saved.find("6000") != std::string::npos);
+    CHECK(saved.find("127.0.0.1:" + std::to_string(newPort)) != std::string::npos);
+    CHECK(Config::read(dir.path).bridge.pushPort == newPort);
+    const auto savedIni = read(ini);
+    click(IDC_ARCADE);
+    CHECK(text(panel, IDC_OBS_SCREEN) == L"投影");
+    CHECK(IsDlgButtonChecked(panel, IDC_OBS_AUTO) == BST_CHECKED);
+    SetDlgItemTextW(panel, IDC_HTTP_LISTEN, L"127.0.0.1:99999");
+    click(IDC_APPLY);
+    wait();
+    CHECK(text(hwnd, IDC_STATUS).find(L"恢复原配置") != std::wstring::npos);
+    CHECK(read(json) == saved && read(ini) == savedIni);
+    click(IDC_ARCADE);
+    write(json, saved + "\n");
+    click(IDC_APPLY);
+    wait();
+    CHECK(text(hwnd, IDC_STATUS).find(L"外部修改") != std::wstring::npos);
+    CHECK(read(json) == saved + "\n");
+    plugin.reset();
+    CHECK(fs::is_regular_file(backend / L"show_state.json") && fs::is_regular_file(backend / L"records.json"));
+    CHECK(!host.invalid);
+    std::cout << "Arcade GUI, local OBS metadata, restart, config conflict and rollback passed.\n";
+}
 } // namespace
 
 int wmain(int argc, wchar_t** argv) try {
-    CHECK(argc == 2 || argc == 3);
-    if (argc == 3) testSettings(argv[1], argv[2]);
+    CHECK(argc == 2 || argc == 3 || argc == 4);
+    if (argc == 4) {
+        CHECK(std::wstring_view(argv[3]) == L"--arcade");
+        testArcade(argv[1], argv[2]);
+    } else if (argc == 3) testSettings(argv[1], argv[2]);
     else testDll(argv[1]);
     return 0;
 } catch (const std::exception& e) {

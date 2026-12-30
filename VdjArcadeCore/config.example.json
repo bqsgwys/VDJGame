@@ -1,0 +1,40 @@
+{
+  "http": {
+    "listen": "0.0.0.0:8080",
+    "p1_key": "",
+    "p2_key": "",
+    "admin_pin": ""
+  },
+  "vdj": {
+    "udp_listen": "127.0.0.1:19527",
+    "udp_cmd_target": "127.0.0.1:19528",
+    "on_ko_cmd": "",
+    "on_record_cmd": ""
+  },
+  "obs": {
+    "enabled": true,
+    "use_local_config": true,
+    "url": "ws://127.0.0.1:4455",
+    "password": "",
+    "scene_name": "Main",
+    "source_name": "VDJ_Spout",
+    "filter_name": "GameBlur",
+    "screen_source_name": "Game_Screen",
+    "auto_refresh_screen": true,
+    "tween_ms": 300,
+    "tween_fps": 60,
+    "reconnect_interval_ms": 3000
+  },
+  "room": {
+    "offline_timeout_ms": 5000,
+    "draw_grace_ms": 200,
+    "result_auto_standby_ms": 8000,
+    "allow_player_start": true,
+    "records_file": "records.json",
+    "show_state_file": "show_state.json"
+  },
+  "custom": {
+    "game_dir": "custom/game",
+    "web_dir": "custom/web"
+  }
+}

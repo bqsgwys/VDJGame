@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><title>VDJ Arcade · 玩家</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#10131b">
+<link rel="stylesheet" href="/shared/common.css"><link rel="stylesheet" href="/play/play.css"></head>
+<body>
+<main id="lobby">
+<header><b class="mono" id="slot"></b><span class="led" id="online">连接中</span><span id="record">今夜纪录 —</span></header>
+<section>
+  <div class="hero">
+    <svg viewBox="0 0 320 210" aria-hidden="true">
+      <g fill="none" stroke="currentColor" stroke-width="1"><ellipse cx="160" cy="105" rx="120" ry="82" opacity=".18" transform="rotate(-30 160 105)"/><ellipse cx="160" cy="105" rx="126" ry="56" opacity=".5" transform="rotate(29 160 105)"/><circle cx="160" cy="105" r="88" stroke-dasharray="1 10" stroke-width="5" opacity=".4"/></g>
+      <g fill="currentColor"><path d="M154 44h12v12h10v28h12v20h16v-9h8v17h10v32h-16v-10h-22v12h-48v-12h-22v10H98v-32h10V95h8v9h16V84h12V56h10z"/><path d="M80 49h10v10H80zm147 103h11v11h-11zM51 113h5v5h-5zm188-63h7v7h-7z"/></g>
+      <path fill="#151925" d="M153 85h14v11h9v15h-32V96h9z"/><path fill="#fff" d="M154 89h8v8h-8z"/>
+      <path fill="#ffb952" d="M144 150h12v15h-12zm20 0h12v15h-12zm-10 17h12v12h-12z"/>
+    </svg>
+  </div>
+  <div class="kicker mono" id="mode">VDJ ARCADE</div>
+  <h1 id="gameTitle">等待连接</h1><p id="hint"></p>
+  <div id="actions"><button id="solo" hidden>单人开始</button><button id="duo" hidden>双人准备</button></div>
+</section>
+<footer><div class="mark"><i></i></div><div><b id="song">等待曲目</b><p id="artist">VDJ ARCADE</p></div></footer>
+</main>
+<iframe title="手机游戏" id="game" sandbox="allow-scripts" src="about:blank" hidden></iframe>
+<script src="/shared/ws_client.js"></script><script src="/shared/frame_host.js"></script><script src="/play/play.js"></script>
+</body></html>

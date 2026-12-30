@@ -1,0 +1,50 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0e1017"><title>VDJ Arcade · 现场控台</title>
+<link rel="stylesheet" href="/shared/common.css"><link rel="stylesheet" href="/admin/admin.css"></head>
+<body><main>
+<header><div class="brand"><span class="mark"><i></i></span><b>ARCADE</b></div>
+<div id="lights"><span id="vdj" class="led">VDJ</span><span id="obs" class="led">OBS</span><span id="p1" class="led">P1</span><span id="p2" class="led">P2</span></div></header>
+<div class="layout">
+<section class="card match">
+  <div class="heading"><h1>局势控制</h1><b id="phase" class="pill">连接中</b></div>
+  <label for="games">当前游戏</label>
+  <select id="games" aria-label="当前游戏"></select>
+  <div class="row modes"><span id="modes"></span><span id="active"></span></div>
+  <div class="start"><button id="start1">开始 1P</button><button id="start2">开始 2P</button></div>
+  <div class="controls"><select id="player" aria-label="单人槽位"><option value="">1P 自动选位</option><option value="p1">指定 P1</option><option value="p2">指定 P2</option></select><button id="standby">强制待机</button></div>
+  <button id="reload" class="quiet"><span aria-hidden="true">↻</span> 热重载外部游戏</button>
+</section>
+<section class="card live">
+  <div class="heading"><h2>演出信息</h2><span class="liveTag">ON AIR</span></div>
+  <div class="row"><h3>本场 DJ 名单</h3><button id="editList" class="link">编辑名单</button></div>
+  <div id="lineup"></div>
+  <div class="row"><label for="dj">当前 DJ</label><button class="link" id="clearDJ">清空 DJ</button></div>
+  <form id="djForm"><input id="dj" placeholder="DJ 名称" maxlength="90"><input id="subtitle" aria-label="副标题" placeholder="副标题，例如 OPENING SET" maxlength="120"><button>发布 DJ 信息</button></form>
+  <div class="section row"><label for="notice">现场公告</label><button class="link" id="clearNotice">清空公告</button></div>
+  <form id="noticeForm"><input id="notice" placeholder="输入单行公告" maxlength="260"><button>发布公告</button></form>
+  <div class="section row"><h3>歌曲信息</h3><button class="link" id="clearTrack">清空覆盖</button></div>
+  <div class="now"><small id="source">VDJ 自动</small><b id="autoTitle">等待曲目</b><span id="autoBPM"></span></div>
+  <form id="trackForm"><input aria-label="覆盖歌名" id="title" maxlength="180" placeholder="手动歌名，留空即跟随 VDJ"><div class="pair"><input aria-label="覆盖歌手" id="artist" placeholder="歌手" maxlength="140"><input id="bpm" aria-label="覆盖 BPM" placeholder="BPM" type="number" min="1" step="any"></div><button>应用歌曲覆盖</button></form>
+</section>
+<details class="card debug">
+<summary>调试与维护 <b id="alerts" hidden></b></summary>
+<div class="tools">
+<h3>Mock VDJ</h3>
+<form id="mockForm"><input id="mockTitle" aria-label="模拟歌名" placeholder="模拟歌名" required><div class="pair"><input id="mockArtist" aria-label="模拟歌手" placeholder="歌手"><input id="mockBpm" aria-label="模拟 BPM" placeholder="BPM" value="120" type="number" min="1" step="any"></div><button>注入模拟曲目</button></form>
+<h3>VDJScript</h3><form id="cmdForm"><input id="command" aria-label="测试指令" maxlength="512" placeholder="输入 VDJScript" required><button>发送测试指令</button></form>
+<h3>OBS · vj_layout</h3><code id="layout">—</code>
+<button id="refresh">手动刷新 OBS 大屏源</button>
+<label class="check"><input id="preview" type="checkbox">脱机 VJ 预览底图</label>
+<button id="reset" class="danger">清空今夜纪录</button>
+<h3>custom/game/ 告警</h3><div id="warnings"></div>
+</div>
+</details>
+</div>
+</main>
+<dialog id="roster"><div class="heading"><h2>编辑 DJ 名单</h2><button class="link" id="closeList">完成</button></div>
+<div id="members"></div>
+<form id="addForm"><input id="memberName" placeholder="DJ 名称" aria-label="添加 DJ" maxlength="90" required><input id="memberSub" placeholder="副标题" aria-label="添加副标题" maxlength="120"><button>添加 DJ</button></form></dialog>
+<script src="/shared/ws_client.js"></script><script src="/admin/admin.js"></script></body></html>

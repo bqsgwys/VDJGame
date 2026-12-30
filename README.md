@@ -2,7 +2,15 @@
 
 Windows x64 的 VirtualDJ 8 自启插件。它直接调用插件 SDK，向同机游戏推送曲目和进度，可接收反向 VDJScript。安装包带一个可运行的验证后端，无需 Network Control、额外的 VC++ 运行库或现场安装 Python。
 
-## 现场安装
+## 互动游戏版
+
+[下载 VdjGameBridge 与 VdjArcadeCore 整合包](releases/VdjGameBridge-Arcade-1.0.0-win-x64.zip) · [首次部署、OBS 配置与双页游戏开发指南](VdjArcadeCore/README.md)
+
+此包将 Go 游戏服务装入同一个 `backend\` 目录，取代 Python 验证后端。退出 VirtualDJ 后运行 `install.bat` 即可升级。默认使用 TCP 8080，打开 [手机控台](http://127.0.0.1:8080/admin) 或 [OBS 大屏](http://127.0.0.1:8080/screen)。两台玩家手机使用主机局域网地址的 `/play/p1` 和 `/play/p2`。默认监听全部网卡，口令为空，请仅在可信网络使用。防火墙脚本需手动运行。
+
+从源码构建整合包可执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\pack_release.ps1 -Arcade`。此命令需要 Go 1.22+ 和下述插件构建工具，输出 `dist\VdjGameBridge_Arcade.zip`。原验证版保留在独立目录。
+
+## Python 验证版现场安装
 
 1. [下载 Windows x64 分发包](releases/VdjGameBridge-1.0.0-win-x64.zip)，完整解压，先退出 VirtualDJ。
 2. 双击解压目录内的 **install.bat**。安装成功后打开 VirtualDJ。
@@ -25,6 +33,7 @@ VirtualDJ 8.5 在后台启动后，首次脚本请求有时只会初始化窗口
 
 ![VirtualDJ 内的 VdjGameBridge 设置窗口](docs/settings.png)
 
+- **游戏服务设置** 在互动游戏版中可修改访问码、HTTP 监听、OBS 联动和房间选项。点击“从 OBS 读取”可根据已保存的节目场景填写能唯一识别的来源。默认通过回环地址在连接时使用本机 OBS 认证，无需复制密码。核对后点击“保存并重启后端”。[本机认证与手动配置说明](VdjArcadeCore/README.md#obs-单场景)
 - **保存并重启后端** 校验输入，原子替换 DLL 旁的 UTF-8 INI，在后台关闭旧服务并应用新设置。目标文件不存在或新端口冲突时会提示。若启动阶段检测到进程失败，会恢复旧 INI 并尝试重新启动原服务。
 - **仅重启后端** 使用已生效的配置，保留窗口里的未保存输入。可用它解除连续崩溃后的暂停。
 - **还原输入** 从当前运行配置重新填入表单。右上角显示受管后端的 PID。切换服务期间 VirtualDJ 可继续运行，游戏状态流会短暂中断。

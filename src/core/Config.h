@@ -45,13 +45,14 @@ struct Config {
     std::string ini() const;
 };
 
-// Replacing the INI is atomic. Retain the exact prior bytes until startup succeeds.
-class IniUpdate {
+// Keep the previous bytes until the restarted service has passed its startup check.
+class FileUpdate {
 public:
-    IniUpdate(const fs::path& dir, const Config& settings);
-    ~IniUpdate();
-    IniUpdate(const IniUpdate&) = delete;
-    IniUpdate& operator=(const IniUpdate&) = delete;
+    FileUpdate(const fs::path& dir, const Config& settings);
+    FileUpdate(const fs::path& path, std::string_view bytes);
+    ~FileUpdate();
+    FileUpdate(const FileUpdate&) = delete;
+    FileUpdate& operator=(const FileUpdate&) = delete;
     void commit() noexcept;
     bool rollback() noexcept;
 private:
@@ -59,4 +60,5 @@ private:
     bool existed_ = false;
     bool pending_ = true;
 };
+using IniUpdate = FileUpdate;
 } // namespace vdj

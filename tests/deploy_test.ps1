@@ -39,11 +39,19 @@ if ((Test-Path -LiteralPath $dll) -or (Test-Path -LiteralPath $ini) -or
     (Test-Path -LiteralPath (Join-Path $destination 'backend'))) { throw 'Incomplete uninstall' }
 Invoke-Batch 'install.bat'
 $save = Join-Path $destination 'backend\save.txt'
+$configFile = Join-Path $destination 'backend\config.json'
+$hasConfig = Test-Path -LiteralPath $configFile
+if ($hasConfig) { Set-Content -LiteralPath $configFile -Encoding UTF8 -Value '{"obs":{"enabled":false}}' }
 Set-Content -LiteralPath $save -Value 'keep'
 Add-Content -LiteralPath $ini -Value '; modified'
 Invoke-Batch 'install.bat'
 if ((Get-Content -LiteralPath $ini -Raw) -notmatch 'modified') { throw 'Upgrade lost settings' }
+if ($hasConfig -and (Get-Content -LiteralPath $configFile -Raw) -notmatch '"enabled":false') { throw 'Upgrade lost backend settings' }
 Invoke-Batch 'uninstall.bat'
+if ($hasConfig -and ((Test-Path -LiteralPath $configFile) -or
+    -not (Get-ChildItem -LiteralPath (Split-Path $configFile) -Filter 'config.json.*.bak'))) {
+    throw 'Uninstall did not preserve local backend settings'
+}
 $saved = Get-ChildItem -LiteralPath $destination -Filter 'VdjGameBridge.ini.*.bak'
 if ((Get-Content -LiteralPath $foreign) -ne 'other' -or (Get-Content -LiteralPath $save) -ne 'keep' -or
     (Get-Content -LiteralPath $saved.FullName -Raw) -notmatch 'modified' -or (Test-Path -LiteralPath $dll)) {
