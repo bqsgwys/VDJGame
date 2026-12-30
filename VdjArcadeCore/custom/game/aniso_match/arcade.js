@@ -37,8 +37,8 @@ function createView(game) {
   const { cols, rows } = game.engine
   const board = $('board'), g = board.getContext('2d')
   board.width = 768
-  board.height = board.width * rows / cols
-  g.scale(768 / cols, 768 / cols)
+  board.height = Math.round(board.width * rows / cols / (game.cellAspect ?? 1))
+  g.scale(board.width / cols, board.height / rows)
   const box = $('mascot'), badge = $('combo'), score = $('score')
   $('cheer')?.remove()
   if (game.portrait) {

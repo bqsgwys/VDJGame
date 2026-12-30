@@ -35,3 +35,14 @@ aniso_klotski/play.html
 aniso_klotski/screen.html
 aniso_klotski/engine.js
 aniso_klotski/game.js
+aniso_klotski/assets/board1.webp
+aniso_klotski/assets/michelle.webp
+aniso_klotski/assets/nyamu.webp
+aniso_klotski/assets/moca.webp
+aniso_klotski/assets/arisa.webp
+aniso_klotski/assets/eve.webp
+aniso_klotski/assets/yukina.webp
+aniso_klotski/assets/saya.webp
+aniso_klotski/assets/box.webp
+aniso_klotski/assets/otae.webp
+aniso_klotski/assets/tsukushi.webp

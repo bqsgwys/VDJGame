@@ -1,77 +1,67 @@
 import { mount } from '../aniso_match/arcade.js'
 import * as engine from './engine.js'
 
-const { cols, x, y, size, at } = engine
-const colors = [
-  ['#fff6b5', '#ffba0d', '#ed7417'], ['#b5f6ff', '#12c6f3', '#1267cd'],
-  ['#dfc9ff', '#ad75fa', '#713cc9'], ['#aff9e6', '#12ceb0', '#008985'],
-  ['#ffc6d9', '#ff668f', '#d02f70']
-]
+const { cols, rows, x, y, size, at } = engine
+
+// Keep the artwork bound to block IDs, including when a saved position
+// has exchanged two pieces of the same shape. Eve precedes Yukina here.
+const names = ['michelle', 'nyamu', 'moca', 'arisa', 'eve', 'yukina', 'saya', 'box', 'otae', 'tsukushi']
+async function loadArt(name) {
+  const image = new Image()
+  // The SDK runs in an opaque-origin iframe. Keep the canvas readable.
+  image.crossOrigin = 'anonymous'
+  image.src = new URL('./assets/' + name + '.webp', import.meta.url).href
+  try {
+    await image.decode()
+    return image
+  } catch {
+    // A missing image must not leave either SDK endpoint waiting for ready().
+    return null
+  }
+}
+const [floor, ...art] = await Promise.all(['board1', ...names].map(loadArt))
+
 function tile(g, id, u, v) {
   const [w, h] = size(id)
-  const [light, mid, dark] = colors[id === 0 ? 0 : id < 5 ? 1 + (id % 2) : id === 5 ? 3 : 4]
+  const left = u + .017, top = v + .021, width = w - .034, height = h - .042
   g.save()
-  g.translate(u + w / 2, v + h / 2)
   g.beginPath()
-  g.roundRect(-w/2 + .046, -h/2 + .046, w - .092, h - .092, .17)
-  const grad = g.createLinearGradient(0, -h/2, 0, h/2)
-  grad.addColorStop(0, light)
-  grad.addColorStop(.22, mid)
-  grad.addColorStop(.77, mid)
-  grad.addColorStop(1, dark)
-  g.fillStyle = grad
-  g.fill()
-  g.strokeStyle = light
-  g.lineWidth = .021
-  g.stroke()
-  g.beginPath()
-  g.roundRect(-w/2 + .13, -h/2 + .13, w - .26, h - .26, .12)
-  g.strokeStyle = '#ffffff4a'
-  g.lineWidth = .026
-  g.stroke()
-  g.fillStyle = '#fff'
-  if (id === 0) {
-    g.fillStyle = dark
-    g.font = 'bold 1.22px "Segoe UI Symbol",sans-serif'
-    g.textAlign = 'center'
-    g.textBaseline = 'middle'
-    g.fillText('★︎', 0, .06)
-    g.fillStyle = '#fff'
-    g.fillText('★︎', 0, 0)
+  g.roundRect(left, top, width, height, .052)
+  g.clip()
+  if (art[id]) {
+    g.drawImage(art[id], left, top, width, height)
   } else {
-    for (const k of [-.11, 0, .11]) {
-      g.beginPath()
-      g.arc(w > 1 ? k : 0, h > 1 ? k : 0, w + h === 2 ? .108 : .032, 0, 2 * Math.PI)
-      g.fill()
-    }
+    g.fillStyle = id ? '#2361a6' : '#ce367e'
+    g.fillRect(left, top, width, height)
+    g.fillStyle = 'white'
+    g.font = 'bold .17px sans-serif'
+    g.textAlign = 'center'
+    g.fillText(id ? names[id] : '米歇尔', u + w / 2, v + h / 2, width - .08)
   }
   g.restore()
 }
 
 function paint(g, s, old, p) {
-  g.fillStyle = '#0b2153'
-  g.fillRect(0, 0, 4, 5)
-  g.fillStyle = '#123668'
-  for (let i = 0; i < 20; i++) {
-    g.beginPath()
-    g.roundRect(x(i) + .05, y(i) + .05, .9, .9, .15)
-    g.fill()
+  // The 4 × 5 playable area of the supplied 960 × 540 elevator is square.
+  if (floor) g.drawImage(floor, 243, 31, 476, 476, 0, 0, cols, rows)
+  else {
+    g.fillStyle = '#d8c6a0'
+    g.fillRect(0, 0, cols, rows)
   }
-  // The gold gate remains readable even with one opening occupied.
-  g.fillStyle = '#ffcb22'
-  g.fillRect(1, 4.948, 2, .052)
+  g.save()
+  g.lineWidth = .07
+  g.strokeStyle = '#845624'
+  g.lineJoin = g.lineCap = 'round'
   for (const u of [1.5, 2.5]) {
-    g.strokeStyle = '#ffda49'
-    g.lineWidth = .065
-    g.lineJoin = g.lineCap = 'round'
-    for (const v of [4.31, 4.52]) {
+    for (const v of [4.32, 4.51]) {
       g.beginPath()
-      g.moveTo(u - .18, v)
+      g.moveTo(u - .15, v)
       g.lineTo(u, v + .14)
-      g.lineTo(u + .18, v)
+      g.lineTo(u + .15, v)
       g.stroke()
     }
   }
+  g.restore()
   s.blocks.forEach((pos, id) => {
     const from = old?.blocks[id] ?? pos
     const mix = (a, b) => b + (a - b) * (1 - p) ** 3
@@ -80,9 +70,9 @@ function paint(g, s, old, p) {
 }
 
 mount({
-  engine, name: '星糖华容道', code: 'KLOTSKI', subtitle: '横刀立马',
-  guide: '<b>★ 出口</b> 将金色主块移到底部中央',
-  help: '拖动方块，让金星移到<br>底部正中央的出口',
+  engine, name: '星糖华容道', code: 'KLOTSKI', subtitle: 'BanG Dream! · 横刀立马', cellAspect: 1.25,
+  guide: '<b>BanG Dream!</b> 帮米歇尔从底部脱出',
+  help: '拖动角色，把米歇尔移到<br>底部中央的出口',
   metric: 'STEPS', count: s => s.moves,
   buttons: [['undo','↶ 撤销'], ['reset','重新开始']],
   keys: { Backspace:'undo', z:'undo' },
@@ -91,7 +81,11 @@ mount({
   duration: (s, old) => Math.abs(old.moves - s.moves) === 1 ? 145 : 0,
   demoMs: 850, paint,
   setup(box) {
-    box.insertAdjacentHTML('afterbegin', '<div class="goal"><span>★︎</span><strong>底部出口 ↓</strong></div>')
+    if (document.body.classList.contains('phone') && art[0]) {
+      art[0].alt = '米歇尔'
+      box.append(art[0])
+      box.insertAdjacentHTML('beforeend', '<strong>米歇尔 ↓</strong>')
+    }
   },
   gesture(drag, dx, dy, done, s, input) {
     drag.id ??= at(s.blocks, drag.cell)

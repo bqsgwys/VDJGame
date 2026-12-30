@@ -238,7 +238,30 @@ async function run(){
  await click(admin,'standby');
 
  await startGame('klotski','星糖华容道',p1,a);
- assert.equal(await a.locator('#mascot img,#hint').count(),0);
+ assert.equal(await a.locator('img[src*="host.png"],#hint').count(),0);
+ await a.locator('#mascot img[alt="米歇尔"]').waitFor();
+ // Compare the artwork at its starting positions, including Eve and Yukina.
+ const checkArt=async frame=>frame.locator('#board').evaluate(async board=>{
+  const layout=[['michelle',1,0,2,2],['nyamu',0,0,1,2],['moca',3,0,1,2],
+   ['arisa',0,2,1,2],['yukina',1,2,2,1],['eve',3,2,1,2],['saya',1,3,1,1],
+   ['box',2,3,1,1],['otae',0,4,1,1],['tsukushi',3,4,1,1]];
+  const ref=document.createElement('canvas');
+  ref.width=board.width;ref.height=board.height;
+  const g=ref.getContext('2d',{willReadFrequently:true}),actual=board.getContext('2d');
+  g.scale(board.width/4,board.height/5);
+  for(const [name,x,y,w,h] of layout){
+   const img=new Image();img.crossOrigin='anonymous';img.src='assets/'+name+'.webp';
+   await img.decode();g.drawImage(img,x+.017,y+.021,w-.034,h-.042);
+   const rect=[(x+.1)*board.width/4,(y+.1)*board.height/5,(w-.2)*board.width/4,(h-.2)*board.height/5];
+   const pixels=actual.getImageData(...rect).data,expected=g.getImageData(...rect).data;
+   // GPU and CPU sampling can disagree at hard outlines. Compare the
+   // average RGB error across the artwork instead of one edge pixel.
+   const mean=pixels.reduce((sum,v,i)=>sum+Math.abs(v-expected[i]),0)/(pixels.length*.75);
+   if(mean>4)return {name,mean};
+  }
+  return null;
+ });
+ for(const pane of [a,s])assert.equal(await checkArt(pane),null,'unexpected Klotski tile');
  await swipe(p1,a,.125,.9,.25,0);
  await screen.waitForFunction(()=>window.latest.blocks?.[8]===17&&window.latest.moves===1);
  await p1.reload();

@@ -14,7 +14,7 @@
   width:min(99%,calc((var(--height) - 142px) / (var(--ratio) * .94 + .32)),530px);
 }
 .phone.blocks main { --ratio:1.75 }
-.phone.klotski main { --ratio:1.25 }
+.phone.klotski main { --ratio:1 }
 .phone #board { aspect-ratio:auto; height:auto }
 .phone nav {
   display:flex; gap:2cqw; margin:0 3cqw; padding-top:17px;
@@ -54,15 +54,15 @@
 .phone.klotski #combo { font-size:7.5cqw }
 .phone.klotski #mascot {
   background:none; box-shadow:none; border-radius:0; height:100%;
+  display:flex; flex-direction:column; justify-content:center; align-items:center; gap:1cqw;
 }
-.goal { position:absolute; inset:0; display:grid; place-content:center; justify-items:center }
-.goal span {
-  display:grid; place-items:center; background:linear-gradient(150deg,#fff4a9,#ffc20c 56%,#ff8624);
-  color:#fff; border:.075em solid white; border-radius:28%; box-shadow:0 .12em #d97709,0 .18em .36em #0f66a550;
-  width:1.32em; height:1.32em; font:900 13cqw/1 "Segoe UI Symbol",sans-serif;
-  text-shadow:0 .08em #e0961a;
+.phone.klotski #mascot:before { display:none }
+.phone.klotski #mascot img {
+  position:static; width:78%; max-height:68%; border-radius:2cqw;
+  object-fit:contain; animation:none; box-shadow:0 .7cqw #78396c;
 }
-.goal strong { color:#093b78; font-size:3.8cqw; margin-top:2.4cqw }
+.phone.klotski #mascot strong { font-size:3.7cqw; color:#a8316f }
+.phone.klotski #board { border-radius:1.7cqw }
 @media (min-aspect-ratio:4/5) {
   .phone main {
     width:min(94vw,calc((var(--height) - 18px) * 1.51),960px);
@@ -84,8 +84,7 @@
   .phone.blocks #combo { font-size:4.6cqw }
   .phone.blocks #next { width:8.5cqw; height:4.75cqw }
   .phone.blocks small { font-size:1.7cqw }
-  .goal span { font-size:9cqw }
-  .goal strong { font-size:2.6cqw }
+  .phone.klotski #mascot strong { font-size:2.6cqw }
 }
 @media (max-height:360px) and (min-aspect-ratio:4/5) {
   .phone header { height:22cqw }
@@ -93,7 +92,7 @@
   .phone nav button,.phone #finish { min-height:41px }
 }
 
-/* Keep the original 32% programme strip. Each grid uses square cells. */
+/* Keep the original 32% programme strip. */
 .stage #mascot img { top:-5%; width:248%; left:-72% }
 .stage #combo:before { content:attr(data-metric); font-size:.77cqw }
 .stage #guide { justify-content:flex-start; gap:.6cqw; font-size:1.23cqw }
@@ -107,14 +106,23 @@
 .stage.blocks #preview { width:100%; height:4.2cqw; background:#0b285c; border-radius:.6cqw; margin-top:.6cqw; display:flex; align-items:center; justify-content:space-evenly }
 .stage.blocks #preview small { margin:0; font-size:.8cqw; letter-spacing:.06em; color:#80ebff }
 .stage.blocks #next { width:6cqw; height:3.34cqw }
-.stage.klotski #board { width:22.1cqw; height:27.48cqw }
-.stage.klotski #mascot { background:linear-gradient(165deg,#65dbff,#dffffb 70%) }
-.stage.klotski .goal { bottom:3cqw }
-.stage.klotski .goal span { font-size:3.5cqw }
-.stage.klotski .goal strong { font-size:1.1cqw; margin-top:1.1cqw }
-.stage.klotski #player { font-size:.9cqw }
-.stage.klotski #score { --score-size:1.82cqw }
-.stage.klotski #combo { font-size:1.8cqw }
+.stage.klotski section {
+  flex-direction:column-reverse; align-items:center; justify-content:space-between; gap:0;
+}
+.stage.klotski #board { width:29.1cqw; height:29.1cqw; border-radius:.6cqw }
+.stage.klotski #side {
+  width:29.1cqw; flex:none; flex-direction:row; gap:.55cqw; justify-content:space-between;
+}
+.stage.klotski #player { width:8.3cqw; font-size:1cqw; letter-spacing:0 }
+.stage.klotski #mascot { margin:0; box-shadow:none; background:none; border-radius:0 }
+.stage.klotski #mascot:before { display:none }
+.stage.klotski #combo {
+  position:static; padding:0; font-size:1.72cqw; background:none;
+  color:#10396c; text-shadow:none; clip-path:none;
+}
+.stage.klotski #combo:before { color:#116fa4; font-size:.88cqw; vertical-align:.2cqw }
+.stage.klotski small { font-size:.84cqw; margin:0; letter-spacing:.05em }
+.stage.klotski #score { width:8cqw; --score-size:1.75cqw }
 @media (prefers-reduced-motion:no-preference) {
   #mascot img { animation:breathe 3.4s ease-in-out infinite alternate }
   @keyframes breathe { to { translate:0 1.5%; rotate:1.5deg } }
