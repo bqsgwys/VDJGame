@@ -349,7 +349,8 @@ async function run(){
  await admin.locator('#preview').check();
  await admin.selectOption('#games','diag_arcade');
  await p1.getByText('脉冲联调',{exact:true}).waitFor();
- assert(await admin.locator('#autoDemo').isHidden(),'old game must not advertise AUTO');
+ // Admin and phone receive selection changes over independent sockets.
+ await admin.locator('#autoDemo').waitFor({state:'hidden'});
  await click(p1,'solo');
  await a.locator('#add').click();await s.getByText('10',{exact:true}).waitFor();
  assert.equal(await p2.locator('#game').getAttribute('src'),'about:blank');
