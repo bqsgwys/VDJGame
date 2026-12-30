@@ -1,7 +1,13 @@
 // Shared transport for the three SP games. Only the active phone simulates
 // a live round. A screen can run its own simulation only during an explicit demo.
+import { encode, decode, playback } from './stream.js'
+
 const sdk = window.VdjArcade
 const $ = (id) => document.getElementById(id)
+function text(id, value) {
+  const el = $(id)
+  if (el.textContent !== String(value)) el.textContent = value
+}
 
 export async function image(path) {
   const img = new Image()
@@ -46,42 +52,42 @@ export async function mount({ title, code, width, height, keys, help, create }) 
     paused = false,
     ending = false,
     raf,
-    timer
+    dirty = false
   let last = 0,
-    sent = 0,
+    nextSend = 0,
     start = 0,
     finalTime = 0
   const playing = () => active && !ready && !paused && !ending
   const digits = (n) => String(n).padStart(6, '0')
   function draw() {
     engine.draw()
-    $('score').textContent = digits(engine.points())
+    text('score', digits(engine.points()))
     const [label, value] = engine.metric()
-    $('metric').textContent = label
-    $('count').textContent = value
-    $('status').hidden = !(paused || ready)
-    $('status').textContent = paused ? '已暂停' : '等待开始'
-    if (phone) $('pause').textContent = ready ? '开始' : paused ? '继续' : '暂停'
+    text('metric', label)
+    text('count', value)
+    const hidden = !(paused || ready)
+    if ($('status').hidden !== hidden) $('status').hidden = hidden
+    if (!hidden) text('status', paused ? '已暂停' : '等待开始')
+    if (phone) text('pause', ready ? '开始' : paused ? '继续' : '暂停')
   }
-  function publish() {
-    sent = performance.now()
-    const survived_ms = ending ? finalTime : Math.floor(sent - start)
+  const screen = playback((s) => {
+    engine.restore(s)
+    draw()
+  })
+  let timer
+  function publish(now = performance.now()) {
+    dirty = false
+    nextSend = now + (orbit ? 88 : 61)
+    const survived_ms = ending ? finalTime : Math.max(0, Math.floor(now - start))
     const state = { game, ready, paused, ending, survived_ms, ...engine.snapshot() }
-    // Round motion coordinates on the wire only; never quantize live physics.
-    sdk.sendSnapshot(
-      JSON.parse(
-        JSON.stringify(state, (_, v) =>
-          typeof v === 'number' && !Number.isInteger(v) ? Math.round(v * 1000) / 1000 : v,
-        ),
-      ),
-    )
+    sdk.sendSnapshot(encode(state))
   }
   function frame(now) {
     if (!playing()) return
     engine.tick(Math.max(0, Math.min(0.08, (now - last) / 1000)))
     last = now
     draw()
-    if (phone && now - sent >= 55) publish()
+    if (phone && (now >= nextSend || dirty)) publish(now)
     raf = requestAnimationFrame(frame)
   }
   function run() {
@@ -116,6 +122,7 @@ export async function mount({ title, code, width, height, keys, help, create }) 
     if (!active || ending || paused || !valid.has(key) || held.has(pointer)) return
     if (ready) run()
     if (![...held.values()].includes(key)) engine.press(key)
+    dirty = true
     held.set(pointer, key)
     $(key).classList.add('held')
     if (!orbit || ['KeyD', 'KeyJ'].includes(key)) return
@@ -127,6 +134,7 @@ export async function mount({ title, code, width, height, keys, help, create }) 
     held.delete(pointer)
     if (![...held.values()].includes(key)) {
       engine.release(key)
+      dirty = true
       $(key).classList.remove('held')
     }
   }
@@ -190,9 +198,9 @@ export async function mount({ title, code, width, height, keys, help, create }) 
     if (phone) {
       if (orbit) for (const k of ['Minus', 'Equal']) $(k).disabled = !!song.title
     } else {
-      $('title').textContent = song.title || title
-      $('artist').textContent = song.artist || code
-      $('tempo').textContent = song.bpm > 0 ? Number(song.bpm.toFixed(2)) + ' BPM' : ''
+      text('title', song.title || title)
+      text('artist', song.artist || code)
+      text('tempo', song.bpm > 0 ? Number(song.bpm.toFixed(2)) + ' BPM' : '')
     }
   }
   sdk.onTrack(track)
@@ -210,7 +218,7 @@ export async function mount({ title, code, width, height, keys, help, create }) 
     if (phone) {
       if (ctx.phase !== 'PLAYING') return
       start = performance.now() - data.elapsed_ms
-      const saved = data.resumeSnapshot
+      const saved = data.resumeSnapshot?.game === game && decode(data.resumeSnapshot)
       ready = true
       if (saved?.game === game) {
         engine.restore(saved)
@@ -220,9 +228,6 @@ export async function mount({ title, code, width, height, keys, help, create }) 
       }
       draw()
       publish()
-      timer = setInterval(() => {
-        if (active && !ending && performance.now() - sent > 800) publish()
-      }, 1000)
     } else {
       const clock = () =>
         (document.querySelector('time').textContent = new Date().toLocaleTimeString('en-GB', {
@@ -237,11 +242,12 @@ export async function mount({ title, code, width, height, keys, help, create }) 
     if (phone || !active || demo || player !== slot || s?.game !== game) return
     ready = s.ready
     paused = s.paused
-    engine.restore(s)
-    draw()
+    const state = decode(s)
+    if (state) screen.push(state)
   })
   function stop() {
     active = false
+    screen.stop()
     cancelAnimationFrame(raf)
     clearInterval(timer)
     releaseAll()

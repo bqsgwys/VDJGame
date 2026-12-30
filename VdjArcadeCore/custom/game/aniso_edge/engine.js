@@ -2344,6 +2344,11 @@ export async function create(board) {
       tipTime,
     }),
     restore(s) {
+      if (s.H.act && !s.H.act.spec) {
+        const a = s.H.act
+        a.cut = comboCuts[a.index]
+        a.spec = a.cut?.spec ?? timings[a.id]
+      }
       ;({
         H,
         E,

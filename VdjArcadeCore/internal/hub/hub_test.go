@@ -418,6 +418,63 @@ func TestDualCapableStillStartsSoloAndReload(t *testing.T) {
 		t.Fatal(s)
 	}
 }
+func TestSnapshotQueueRetainsLatestPerPlayerAndEventOrder(t *testing.T) {
+	p := &peer{out: make(chan *outbound, 5), pending: make(map[string]*outbound)}
+	for i := 0; i < 1000; i++ {
+		p.enqueue([]byte{byte(i % 100)}, "p1")
+		p.enqueue([]byte{byte(i % 10)}, "p2")
+	}
+	p.enqueue([]byte("attack"), "")
+	p.enqueue([]byte("old"), "p1")
+	p.enqueue([]byte("last"), "p1")
+	p.enqueue([]byte("result"), "")
+	if len(p.out) != 5 {
+		t.Fatal(len(p.out))
+	}
+	for _, want := range []string{string([]byte{99}), string([]byte{9}), "attack", "last", "result"} {
+		if got := string(p.take(<-p.out)); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	p.enqueue([]byte("new round"), "p1")
+	if len(p.out) != 1 {
+		t.Fatal("new snapshot merged across result")
+	}
+}
+
+func TestSoloScoreSubscription(t *testing.T) {
+	r := setup(t)
+	p, q, s := r.connect("p1"), r.connect("p2&score_only=1"), r.connect("screen&score_only=1")
+	p.send("player_start_1p", data{})
+	p.room(Playing)
+	q.room(Playing)
+	s.room(Playing)
+	for i, score := range []int{0, 0, 42} {
+		p.send("snapshot", data{"score": score, "board": i})
+		if !strings.Contains(string(s.wait("snapshot").Data), "board") {
+			t.Fatal("screen lost board")
+		}
+		if i == 1 {
+			continue
+		}
+		var state map[string]int
+		decode(t, q.wait("snapshot"), &state)
+		if len(state) != 1 || state["score"] != score {
+			t.Fatal(state)
+		}
+	}
+	q.Close()
+	rejoined := r.connect("p2&score_only=1")
+	if got := string(rejoined.wait("snapshot").Data); got != `{"score":42}` {
+		t.Fatal(got)
+	}
+	p.Close()
+	back := r.connect("p1&score_only=1")
+	if !strings.Contains(string(back.wait("snapshot").Data), "board") {
+		t.Fatal("resume lost board")
+	}
+}
+
 func TestDualReadyAttacksConcurrentClaimsDrawAndWinner(t *testing.T) {
 	r := setup(t)
 	p, q, s := r.connect("p1"), r.connect("p2"), r.connect("screen")

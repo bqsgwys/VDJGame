@@ -70,8 +70,8 @@
     fire('room',r,previous);
     if(screen&&lastSlots&&mounted)fire('slots',lastSlots);
   });
-  net.on('vdj_track',data=>{track=data.effective_track;post('track',track);fire('track',track);mount()});
-  net.on('show_state',data=>{show=data;post('show',show);fire('show',show);mount()});
+  net.on('vdj_track',data=>{track=data.effective_track;post('track',track);fire('track',track);if(!mounted)mount()});
+  net.on('show_state',data=>{show=data;post('show',show);fire('show',show);if(!mounted)mount()});
   net.on('snapshot',(value,msg)=>{
     if(msg.round!==room?.round)return;
     snapshots[msg.from]=value;deliver(msg.from,value);

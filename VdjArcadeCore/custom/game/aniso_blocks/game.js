@@ -6,7 +6,7 @@ import * as engine from './engine.js'
 const { cols, rows, cells, landing } = engine
 const background = field(cols, rows)
 const pieces = await matchPieces(96, { goldStar: true })
-let preview
+let preview, previewKey, lastState, floor
 
 function setup(box) {
   const holder = document.createElement('div')
@@ -17,15 +17,24 @@ function setup(box) {
   else box.after(holder)
   preview = holder.querySelector('canvas').getContext('2d')
 }
-function paint(g, s, old, p) {
+function paintNext(s) {
+  const key = s.next.join('/')
+  if (key === previewKey) return
+  previewKey = key
   preview.clearRect(0, 0, 216, 120)
   const unit = Math.min(54, 114 / s.next.length)
   for (const [x, y, color] of cells(s.next))
     preview.drawImage(pieces[color - 1], 108 + (x - s.next[0].length / 2) * unit,
       60 + (y - s.next.length / 2) * unit, unit, unit)
 
+}
+function paint(g, s, old, p) {
+  paintNext(s)
   background(g)
-  const floor = landing(s)
+  if (lastState !== s) {
+    floor = landing(s)
+    lastState = s
+  }
   g.save()
   for (const [x, y] of cells(s.piece)) {
     g.beginPath()

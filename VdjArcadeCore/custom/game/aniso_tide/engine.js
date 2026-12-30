@@ -231,8 +231,8 @@ export async function create(board, scene) {
   const driveIntro = 1.55,
     driveBeam = 1.35,
     driveTime = driveIntro + driveBeam
-  const g = board.getContext('2d'),
-    ink = '#102550',
+  let g = board.getContext('2d', { alpha: false })
+  const ink = '#102550',
     white = '#fff',
     gold = '#ffd536',
     aqua = '#52efff',
@@ -315,12 +315,21 @@ export async function create(board, scene) {
   sky.addColorStop(0, '#007df3')
   sky.addColorStop(0.69, '#69d9ff')
   sky.addColorStop(1, '#ffeecd')
-  function coast() {
-    g.fillStyle = sky
-    g.fillRect(0, 0, 836, 267)
-    for (let j = 0; j < 9; j++) {
-      let u = ((j * 341 + 1500 - ((t * 6) % 1200)) % 1200) - 150,
-        v = 62 + ((j * 51) % 88)
+  // Pre-render parallax scenery once. Only the layer offsets move per frame.
+  function bake(w, h, paint) {
+    const main = g,
+      layer = document.createElement('canvas')
+    layer.width = w
+    layer.height = h
+    g = layer.getContext('2d')
+    paint()
+    g = main
+    return layer
+  }
+  const clouds = Array.from({ length: 9 }, (_, j) =>
+    bake(192, 100, () => {
+      const u = 36,
+        v = 76
       for (let layer = 0; layer < 3; layer++) {
         for (let i = 0; i < 11; i++) {
           let r = 10 + (13 + 10 * S(i * 3.5 + j)) * (1 - Math.abs(i - 5) / 6),
@@ -329,9 +338,12 @@ export async function create(board, scene) {
         }
         rect(u - 9, v + layer * 4, 138, 5, [white, '#e4f6ff', '#bce3ff'][layer])
       }
-    }
-    for (let j = 0; j < 5; j++) {
-      let u = ((j * 339 + 1500 - ((t * 12) % 1250)) % 1250) - 210
+    }),
+  )
+  const islands = Array.from({ length: 5 }, (_, j) =>
+    bake(226, 100, () => {
+      const u = 0
+      g.translate(0, -70)
       for (let i = 0; i < 43; i++) {
         let h = 6 + Math.floor((S(j + i * 0.25) * 8 + 28 + j * 9) * S((i * pi) / 43))
         rect(u + i * 5, 163 - h, 6, h + 2, '#437cd0')
@@ -350,6 +362,36 @@ export async function create(board, scene) {
         rect(u + 94, 87, 8, 7, gold)
         rect(u + 91, 84, 14, 4, ink)
       }
+    }),
+  )
+  const guard = bake(124, 42, () => {
+    const u = 0
+    g.translate(0, -225)
+    rect(u, 246, 2, 11, ink)
+    rect(u + 22, 249, 32, 7, ink)
+    for (let j = 0; j < 4; j++) for (let k = 0; k < 7; k++) rect(u + 22 + j * 8 + k / 2, 249 + k, 4, 1, gold)
+    {
+      for (let j = 0; j < 10; j++) {
+        let v = 259 - ((j * 7) % 18)
+        oval(u + 71 + j * 4, v, 5, 7, j % 2 ? '#17816d' : '#79bc42')
+        if (j % 3 === 1) {
+          oval(u + 71 + j * 4, v - 7, 5, 5, j % 2 ? gold : white)
+          oval(u + 71 + j * 4, v - 7, 2, 2, '#af532e')
+        }
+      }
+    }
+  })
+  function coast() {
+    g.fillStyle = sky
+    g.fillRect(0, 0, 836, 267)
+    for (let j = 0; j < 9; j++) {
+      let u = ((j * 341 + 1500 - ((t * 6) % 1200)) % 1200) - 150,
+        v = 62 + ((j * 51) % 88)
+      g.drawImage(clouds[j], u - 36, v - 76)
+    }
+    for (let j = 0; j < 5; j++) {
+      let u = ((j * 339 + 1500 - ((t * 12) % 1250)) % 1250) - 210
+      g.drawImage(islands[j], Math.round(u), 70)
     }
     rect(0, 164, 836, 84, '#039be6')
     rect(0, 164, 836, 3, '#a8ffff')
@@ -375,20 +417,7 @@ export async function create(board, scene) {
     rect(0, 246, 836, 10, '#9ab5ce')
     for (let i = 0; i < 9; i++) {
       let u = i * 124 - ((t * 124) % 124)
-      rect(u, 246, 2, 11, ink)
-      rect(u + 22, 249, 32, 7, ink)
-      for (let j = 0; j < 4; j++)
-        for (let k = 0; k < 7; k++) rect(u + 22 + j * 8 + k / 2, 249 + k, 4, 1, gold)
-      {
-        for (let j = 0; j < 10; j++) {
-          let v = 259 - ((j * 7) % 18)
-          oval(u + 71 + j * 4, v, 5, 7, j % 2 ? '#17816d' : '#79bc42')
-          if (j % 3 === 1) {
-            oval(u + 71 + j * 4, v - 7, 5, 5, j % 2 ? gold : white)
-            oval(u + 71 + j * 4, v - 7, 2, 2, '#af532e')
-          }
-        }
-      }
+      g.drawImage(guard, Math.round(u), 225)
     }
   }
   function girl() {
@@ -1011,9 +1040,22 @@ export async function create(board, scene) {
     g.restore()
   }
 
-  function pop(u, v, num, c) {
-    for (let j = 0; j < num; j++)
-      bits.push({ x: u, y: v, vx: R() * 220 - 110, vy: R() * 250 - 150, l: 0.45, c: j % 2 ? c : white })
+  // One burst travels over the network. Both canvases derive the individual
+  // sparks from its age, so particles never need their own physics packets.
+  const scatter = Array.from({ length: 128 }, (_, i) => [
+    (((i * 73) % 128) * 220) / 128 - 110,
+    (((i * i * 17 + 23 * i) % 128) * 250) / 128 - 150,
+  ])
+  function pop(u, v, count, c) {
+    bits.push({ x: u, y: v, l: 0.45, c, count, seed: Math.floor(R() * 128) })
+  }
+  function sparks(b) {
+    if (!b.count) return rect(b.x, b.y, 4, 4, b.c)
+    const age = Math.max(0, 0.45 - b.l)
+    for (let j = 0; j < Math.min(b.count, 80); j++) {
+      const [vx, vy] = scatter[(b.seed + j) & 127]
+      rect(b.x + vx * age, b.y + (vy + 120 * age) * age, 4, 4, j % 2 ? b.c : white)
+    }
   }
   let cleared = 0,
     damage = 0
@@ -1297,12 +1339,7 @@ export async function create(board, scene) {
       if (Math.hypot(b.x - x, b.y - y) < 40) collect(b)
     }
     loot = loot.filter(inside)
-    for (let b of bits) {
-      b.l -= d
-      b.x += b.vx * d
-      b.y += b.vy * d
-      b.vy += 240 * d
-    }
+    for (let b of bits) b.l -= d
     bits = bits.filter((b) => b.l > 0)
   }
   function draw() {
@@ -1331,7 +1368,7 @@ export async function create(board, scene) {
     beam()
     girl()
     for (let b of balls) bullet(b)
-    for (let b of bits) rect(b.x, b.y, 4, 4, b.c)
+    for (let b of bits) sparks(b)
     if (filtered) paintFilter()
     for (let [u, w] of [
       [-8, 279],
@@ -1417,13 +1454,15 @@ export async function create(board, scene) {
     },
     draw() {
       draw()
-      scene.hidden = effect < 0 || t - begin >= [driveIntro, 1.55, 2.15][effect]
+      const hidden = effect < 0 || t - begin >= [driveIntro, 1.55, 2.15][effect]
+      if (scene.hidden !== hidden) scene.hidden = hidden
       if (!scene.hidden) render(effect, t - begin)
-      document.getElementById('KeyC')?.setAttribute('aria-pressed', String(filtered))
+      const button = document.getElementById('KeyC')
+      if (button && button.getAttribute('aria-pressed') !== String(filtered))
+        button.setAttribute('aria-pressed', String(filtered))
     },
     metric: () => ['WAVE', wave],
     points: () => score,
-    // Cap cosmetic particles during the blast, keeping every projectile and enemy.
     snapshot: () => ({
       t,
       score,
@@ -1439,7 +1478,7 @@ export async function create(board, scene) {
       en,
       shots,
       balls,
-      bits: bits.slice(-240),
+      bits,
       loot,
       x,
       y,

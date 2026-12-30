@@ -15,7 +15,8 @@ func TestRoutesAndOverrides(t *testing.T) {
 	for file, content := range map[string]string{
 		"custom/game/arc/game.json": `{"id":"arc","name":"new"}`,
 		"custom/game/arc/play.html": "ok", "custom/game/arc/screen.html": "screen",
-		"custom/web/admin/index.html": "custom", "custom/web/games/diag_arcade/play.html": "override",
+		"custom/game/arc/assets/tile.png": "mock image",
+		"custom/web/admin/index.html":     "custom", "custom/web/games/diag_arcade/play.html": "override",
 		"config.json": "private",
 	} {
 		f := filepath.Join(dir, file)
@@ -28,6 +29,25 @@ func TestRoutesAndOverrides(t *testing.T) {
 	}
 	m := games.New(dir, config.Default().Custom)
 	handler := Handler(m, nil)
+	asset := func(tag string, status int) string {
+		r := httptest.NewRequest("GET", "/custom/game/arc/assets/tile.png", nil)
+		if tag != "" {
+			r.Header.Set("If-None-Match", tag)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != status || w.Header().Get("ETag") == "" || w.Header().Get("Cache-Control") != "private, no-cache" ||
+			w.Header().Get("Access-Control-Allow-Origin") != "*" || (status == 304 && w.Body.Len() != 0) {
+			t.Fatalf("artwork cache: %d %v", w.Code, w.Header())
+		}
+		return w.Header().Get("ETag")
+	}
+	tag := asset("", 200)
+	asset(tag, 304)
+	if err := os.WriteFile(filepath.Join(dir, "custom/game/arc/assets/tile.png"), []byte("replacement"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	asset(tag, 200)
 	get := func(url string, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		w := httptest.NewRecorder()

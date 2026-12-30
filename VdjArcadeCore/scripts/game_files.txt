@@ -61,6 +61,7 @@ aniso_edge/play.html
 aniso_edge/screen.html
 aniso_match/drive.css
 aniso_match/drive.js
+aniso_match/stream.js
 aniso_orbit/engine.js
 aniso_orbit/game.js
 aniso_orbit/game.json

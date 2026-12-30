@@ -72,7 +72,7 @@ sdk.onStart(({ seed, elapsed_ms, resumeSnapshot: s }) => {
     if (result) {
       publish()
       sdk.finish(result)
-    } else if (!busy) publish()
+    }
   }, 1000)
   if (s?.pending) {
     const { pair, bpm, before, index } = s.pending

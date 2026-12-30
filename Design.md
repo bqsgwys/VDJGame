@@ -58,6 +58,7 @@ VirtualDJ 8 x64
 
 - 每个玩家页加载时生成独立的 `page`，自动重连携带原标识和 `resume=1`。服务端逐槽位保存最近一次主动接管的标识，拒绝旧页重连并返回 4001。连接断开后仍保留本局和快照，首次 room_state 中的 resume_snapshot 用于手机恢复。心跳超时只影响在线状态。非活跃手机只能观战，不能上报游戏结果。
 - `auto_demo` 是可选的待机标志，仅场控可为声明 `supports_auto` 的游戏开启。演示不分配局号、玩家或纪录，不写入演出配置。开局时替换演示 iframe，使用真人局的种子和快照。
+- `snapshot` 表示可独立还原的状态。发送队列按玩家合并尚未发出的连续快照，遇到游戏事件或房间状态切换时保留边界。支持 `score_only=1` 的单人局旁观手机只接收分数变化。大屏、正在参赛的玩家和旧客户端保留完整快照。
 - 游戏规则在手机本地运行。服务端中继 `snapshot` 和双人的 `attack`，只接受当前 `claim_seq` 的第一次有效抢点，再广播递增的 `seq_spawn`。双人首个 KO 后默认等 200 ms，窗口内双 KO 判平局。单人纪录按得分优先，同分取更长存活时间。
 - `/admin` 使用内容驱动的 DJ、公告和曲目设置。手动标题为空即恢复自动曲目。显示要求槽位和内容同时存在，`data-custom="true"` 交给游戏自绘。手机的非活跃 iframe 保持 `about:blank`。
 - 游戏页与壳子由 [SDK](VdjArcadeCore/web/shared/game_sdk.js) 和 [父页适配器](VdjArcadeCore/web/shared/frame_host.js) 通过 `postMessage` 交互。iframe 仅允许脚本，壳子校验来源窗口和隔离源。目录扫描拒绝非法 ID、越界路径和链接，坏包进入 `warnings`。重载时广播新目录，下一次挂载使用新版本 URL。

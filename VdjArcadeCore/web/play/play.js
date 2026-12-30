@@ -43,7 +43,12 @@
    $('hint').textContent=hint;
  }
  host.on('room',(r,old)=>{if(r.round!==old?.round)score=0;render()});
- host.on('snapshot',(_,data)=>{score=data.score??0;render()});
+ host.on('snapshot',(_,data)=>{
+   const r=host.room(),next=data.score??0;
+   if(!r||r.mode!=='1p'||r.active_players.includes(role)||score===next)return;
+   score=next;
+   if(r.phase==='PLAYING')$('hint').textContent=r.active_players[0].toUpperCase()+'  ·  '+score+' 分';
+ });
  host.on('track',t=>{track=t;song()});host.on('show',s=>{show=s;song()});
  net.on('connected',on=>{connected=on;$('online').textContent=on?'已连接':'重连中';$('online').classList.toggle('on',on);render()});
  net.on('superseded',()=>{superseded=true;$('online').textContent='已断开';$('game').src='about:blank';render()});

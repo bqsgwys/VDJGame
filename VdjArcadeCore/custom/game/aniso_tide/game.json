@@ -1,7 +1,7 @@
 {
   "id": "aniso_tide",
   "name": "潮汐战线",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "supports_auto": true,
   "description": "方向键移动，按住 J 射击，K 满能量释放，C 切换认知滤网。",
   "supported_modes": [

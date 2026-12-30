@@ -10,7 +10,7 @@ const foodColors = [1, 3, 2, 5, 4]
 const glows = ['#ffd526ab', '#ff579d91', '#25dfff95', '#bd5dff9c', '#36ffbb99', '#ff87bc93']
 const point = i => [i % cols + .5, Math.floor(i / cols) + .5]
 
-function paint(g, s, old, p) {
+function foodLayer(g, s) {
   background(g)
   for (const [i, pos] of s.food.entries()) {
     const [x, y] = point(pos)
@@ -22,6 +22,23 @@ function paint(g, s, old, p) {
     g.fillRect(x - 1.4, y - 1.4, 2.8, 2.8)
     g.drawImage(pieces[color], x - .5, y - .5, 1, 1)
   }
+}
+
+const layer = document.createElement('canvas')
+let previous
+function paint(g, s, old, p) {
+  if (!previous || previous.eaten !== s.eaten || previous.food.length !== s.food.length ||
+      s.food.some((cell,i) => previous.food[i] !== cell)) {
+    if (layer.width !== g.canvas.width || layer.height !== g.canvas.height) {
+      layer.width = g.canvas.width
+      layer.height = g.canvas.height
+    }
+    const ctx = layer.getContext('2d')
+    ctx.setTransform(g.getTransform())
+    foodLayer(ctx, s)
+    previous = s
+  }
+  g.drawImage(layer, 0, 0, cols, rows)
   // Reveal the new head along the grid and trim the old tail by the same
   // amount, keeping every corner in place even on consecutive turns.
   const path = s.snake.map(point)

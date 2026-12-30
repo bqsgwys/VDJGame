@@ -120,15 +120,12 @@ function play(game) {
   const { create, act, delay, cols, rows } = game.engine
   buildPhone(game)
   const view = createView(game), board = $('board'), finish = $('finish')
-  let state, ready, paused, running, started, result, timer, heartbeat, repeat, drag, submit, lastSent
+  const buttons = document.querySelectorAll('button')
+  let state, ready, paused, running, started, result, timer, heartbeat, repeat, drag, submit
   const canPlay = () => running && !result
   const elapsed = () => result?.survived_ms ?? Math.max(0, Math.floor(performance.now() - started))
   function snapshot() {
     return { ...state, ready, paused, ending: !!result, survived_ms: elapsed() }
-  }
-  function publish() {
-    lastSent = performance.now()
-    sdk.sendSnapshot(snapshot())
   }
   function stopInput() {
     clearTimeout(timer)
@@ -136,16 +133,19 @@ function play(game) {
     drag = null
   }
   function draw() {
-    view.display(snapshot())
-    document.querySelectorAll('button').forEach(b => {
-      b.disabled = !canPlay() || (paused && !['finish', 'pause'].includes(b.id)) ||
+    const frame = snapshot()
+    view.display(frame)
+    buttons.forEach(b => {
+      const disabled = !canPlay() || (paused && !['finish', 'pause'].includes(b.id)) ||
         (b.id === 'undo' && !state.history.length)
+      if (b.disabled !== disabled) b.disabled = disabled
     })
     if ($('pause')) {
-      $('pause').textContent = paused ? '继续' : ready ? '开始' : '暂停'
+      const label = paused ? '继续' : ready ? '开始' : '暂停'
+      if ($('pause').textContent !== label) $('pause').textContent = label
       $('pause').classList.toggle('primary', paused || ready)
     }
-    publish()
+    sdk.sendSnapshot(frame)
   }
   function finishRound(reason, time = elapsed()) {
     stopInput()
@@ -248,8 +248,8 @@ function play(game) {
     paused = !!delay && state === saved && !ready
     if (state === saved && saved.ending) finishRound(saved.end || 'done', saved.survived_ms)
     else draw()
+    // The host owns socket heartbeats and late-join snapshot replay.
     heartbeat = setInterval(() => {
-      if (performance.now() - lastSent > 900) publish()
       if (result && !submit) sdk.finish(result)
     }, 1000)
   })

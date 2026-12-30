@@ -24,13 +24,58 @@ type OBS interface {
 	RefreshBrowserSource() error
 }
 type Sender interface{ SendCommand(string) error }
+
+// A queued snapshot can be replaced until the socket writer takes it.
+// Reliable packets form barriers so a later board never overtakes an event.
+type outbound struct {
+	data []byte
+	slot string
+}
+
 type peer struct {
-	role string
-	ws   *websocket.Conn
-	out  chan []byte
-	done chan struct{}
-	once sync.Once
-	last time.Time
+	role       string
+	ws         *websocket.Conn
+	out        chan *outbound
+	queueMu    sync.Mutex
+	pending    map[string]*outbound
+	scoreOnly  bool
+	scoreRound uint64
+	lastScore  int64
+	hasScore   bool
+	done       chan struct{}
+	once       sync.Once
+	last       time.Time
+}
+
+func (p *peer) enqueue(data []byte, slot string) {
+	p.queueMu.Lock()
+	defer p.queueMu.Unlock()
+	if slot == "" {
+		clear(p.pending)
+	} else if queued := p.pending[slot]; queued != nil {
+		queued.data = data
+		return
+	}
+	item := &outbound{data, slot}
+	select {
+	case p.out <- item:
+		if slot != "" {
+			p.pending[slot] = item
+		}
+	default:
+		go p.close(1013)
+	}
+}
+
+func (p *peer) take(item *outbound) []byte {
+	if item.slot != "" {
+		p.queueMu.Lock()
+		defer p.queueMu.Unlock()
+		if p.pending[item.slot] == item {
+			delete(p.pending, item.slot)
+		}
+	}
+	return item.data
 }
 
 func (p *peer) close(code int) {
@@ -46,7 +91,8 @@ func (p *peer) write() {
 		select {
 		case <-p.done:
 			return
-		case data := <-p.out:
+		case item := <-p.out:
+			data := p.take(item)
 			p.ws.SetWriteDeadline(time.Now().Add(time.Second))
 			if p.ws.WriteMessage(websocket.TextMessage, data) != nil {
 				return
@@ -149,11 +195,7 @@ func (h *Hub) track() any {
 	return map[string]any{"effective_track": h.show.Effective(h.raw), "raw_track": h.raw, "online": !h.liveUntil.IsZero(), "mock": h.mock}
 }
 func (h *Hub) send(p *peer, data []byte) {
-	select {
-	case p.out <- data:
-	default:
-		go p.close(1013)
-	}
+	p.enqueue(data, "")
 }
 func (h *Hub) broadcast(kind string, v any) {
 	data := wire(kind, "server", v, h.room.Round)
@@ -198,8 +240,9 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ws.SetReadLimit(128 << 10)
-	p := &peer{role: role, ws: ws, out: make(chan []byte, 96), done: make(chan struct{}), last: time.Now()}
 	query := r.URL.Query()
+	p := &peer{role: role, ws: ws, out: make(chan *outbound, 96), done: make(chan struct{}), last: time.Now(),
+		pending: make(map[string]*outbound, 2), scoreOnly: query.Get("score_only") == "1"}
 	if code := h.join(p, query.Get("page"), query.Has("resume")); code != 0 {
 		p.close(code)
 		return
@@ -253,7 +296,9 @@ func (h *Hub) join(p *peer, page string, resume bool) int {
 		h.send(p, wire(v.kind, "server", v.value, h.room.Round))
 	}
 	for slot, data := range h.snapshots {
-		h.send(p, wire("snapshot", slot, data, h.room.Round))
+		if !h.spectatorScore(p, slot, data) {
+			h.send(p, wire("snapshot", slot, data, h.room.Round))
+		}
 	}
 	if h.players[p.role] == p {
 		for other := range h.peers {

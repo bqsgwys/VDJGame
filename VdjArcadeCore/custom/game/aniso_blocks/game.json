@@ -1,7 +1,7 @@
 {
   "id": "aniso_blocks",
   "name": "星糖落块",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "supports_auto": true,
   "description": "点按旋转，横滑移动，下滑直落。铺满一行消除，星糖还能清掉整列。",
   "supported_modes": ["1p"],

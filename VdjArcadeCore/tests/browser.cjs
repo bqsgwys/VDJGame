@@ -7,7 +7,9 @@ const {once}=require('node:events');
 const {setTimeout:delay}=require('node:timers/promises');
 const root=path.resolve(__dirname,'..');
 const binary=process.platform==='win32'?'game_server.exe':'game_server';
-const built=process.argv[2] ? path.resolve(process.argv[2]) :
+const profile=process.argv.includes('--profile');
+const executable=process.argv.slice(2).find(arg=>arg!=='--profile');
+const built=executable ? path.resolve(executable) :
  path.join(root,'dist',process.platform==='win32'?'':'native',binary);
 fs.accessSync(built,fs.constants.X_OK);
 const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'Arcade 测试 '));
@@ -52,6 +54,11 @@ async function run(){
   page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('404'))console.error(route,m.text())});
   await page.goto(addr+route);
   return page;
+ }
+ if(profile){
+  await require('./profile.cjs')(open);
+  assert.deepEqual(errors,[]);
+  return shutdown();
  }
  const [screen,admin,p1,p2]=await Promise.all([open('/screen',1280,720),open('/admin',390,844),open('/play/p1',390,844),open('/play/p2',390,844)]);
  const shot=(page,name)=>page.screenshot({path:path.join(out,name+'.png'),fullPage:true,omitBackground:true});
@@ -434,6 +441,9 @@ async function run(){
  await delay(900);
  assert.equal(await p1.locator('#online').innerText(),'已断开');
  assert.deepEqual(errors,[]);
+ await shutdown();
+}
+async function shutdown(){
  const exit=once(proc,'exit');const start=performance.now();send({type:'vdj_shutdown'});
  const [code]=await exit;
  const elapsed=performance.now()-start;

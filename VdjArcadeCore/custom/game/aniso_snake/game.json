@@ -1,7 +1,7 @@
 {
   "id": "aniso_snake",
   "name": "星糖贪吃蛇",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "supports_auto": true,
   "description": "滑动转向，吃糖变长。每第五颗是金星，撞墙或咬到自己就结算。",
   "supported_modes": ["1p"],

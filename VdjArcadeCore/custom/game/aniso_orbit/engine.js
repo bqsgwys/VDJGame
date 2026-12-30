@@ -2,7 +2,7 @@ import { image } from '../aniso_match/drive.js'
 
 export async function create(board) {
   const cheerSheet = await image('../aniso_match/assets/cheer.png')
-  const g = board.getContext('2d')
+  let g = board.getContext('2d', { alpha: false })
   const target = 480,
     space = 196,
     lanes = [359, 566],
@@ -86,8 +86,7 @@ export async function create(board) {
     combo++
     best = Math.max(best, combo)
     score += (grade === 'PERFECT' ? 1000 : 600) + (n.len ? 300 : 0) + Math.min(combo, 100) * 5
-    for (let j = 0; j < 13; j++)
-      burst.push({ lane: n.lane, at: beat, a: j * 2.4, r: 50 + Math.random() * 110 })
+    burst.push({ lane: n.lane, at: beat })
   }
   function press(lane, key) {
     if (paused) return
@@ -178,11 +177,12 @@ export async function create(board) {
     g.textAlign = align
     g.fillText(t, x, y, max)
   }
+  const starShape = new Path2D('M0 -12 Q1 -1 10 0 Q1 1 0 12 Q-1 1 -10 0 Q-1 -1 0 -12')
   function star(x, y, r, c) {
     g.save()
     g.translate(x, y)
     g.scale(r / 10, r / 10)
-    path('M0 -12 Q1 -1 10 0 Q1 1 0 12 Q-1 1 -10 0 Q-1 -1 0 -12', c)
+    form(starShape, c)
     g.restore()
   }
   function gradient(y, b, ...colors) {
@@ -191,10 +191,19 @@ export async function create(board) {
     return a
   }
   const sky = gradient(0, 700, '#191648', '#6034b6', '#fc71b1', '#ffb881', '#6741a2')
-  function city() {
-    rect(0, 0, 1440, 810, sky)
-    for (let i = 0; i < 85; i++)
-      star((i * 323 - ((beat * 4) % 1500) + 1500) % 1500, (i * i * 29) % 440, 1 + (i % 5), '#fff4cfbb')
+  // Pre-render parallax scenery once. Only the layer offsets move per frame.
+  function bake(w, h, paint) {
+    const main = g,
+      layer = document.createElement('canvas')
+    layer.width = w
+    layer.height = h
+    g = layer.getContext('2d')
+    paint()
+    g = main
+    return layer
+  }
+  const planet = bake(600, 460, () => {
+    g.translate(-800, -70)
     g.save()
     g.translate(1100, 290)
     g.rotate(-0.26)
@@ -205,16 +214,12 @@ export async function create(board) {
     path('M-273 0 A273 38 0 0 0 273 0', null, '#ffe4fc', 13)
     dot(-206, 25, 13, lemon)
     g.restore()
-    for (let i = 0; i < 8; i++) {
-      const x = ((i * 247 + 2080 - ((beat * 10) % 2080)) % 2080) - 300,
-        y = 195 + ((i * 89) % 215)
-      box(x, y, 200, 13, 7, '#fbaacb73')
-      box(x + 46, y - 14, 84, 18, 9, '#ffb7dc66')
-      box(x + 165, y + 23, 100, 4, 2, paper)
-    }
-    for (let layer = 0; layer < 2; layer++)
+  })
+  const skyline = [0, 1].map((layer) =>
+    bake(1750, 375, () => {
+      g.translate(0, -300)
       for (let i = 0; i < 23; i++) {
-        const x = ((i * 74 + 1750 - ((beat * (layer ? 48 : 21)) % 1750)) % 1750) - 120,
+        const x = i * 74,
           y = 370 + layer * 125 + ((i * 113) % 199)
         const c = layer ? '#25205a' : '#583497'
         rect(x, y, 83, 760 - y, c)
@@ -225,6 +230,25 @@ export async function create(board) {
           rect(x + 9, y + 14 + k * 22, k % 2 ? 36 : 57, 6, k % 3 ? '#9684fc66' : '#fc97c677')
         rect(x + 74, y, 4, 752 - y, '#fd90e6')
       }
+    }),
+  )
+  function city() {
+    rect(0, 0, 1440, 810, sky)
+    for (let i = 0; i < 85; i++)
+      star((i * 323 - ((beat * 4) % 1500) + 1500) % 1500, (i * i * 29) % 440, 1 + (i % 5), '#fff4cfbb')
+    g.drawImage(planet, 800, 70)
+    for (let i = 0; i < 8; i++) {
+      const x = ((i * 247 + 2080 - ((beat * 10) % 2080)) % 2080) - 300,
+        y = 195 + ((i * 89) % 215)
+      box(x, y, 200, 13, 7, '#fbaacb73')
+      box(x + 46, y - 14, 84, 18, 9, '#ffb7dc66')
+      box(x + 165, y + 23, 100, 4, 2, paper)
+    }
+    for (let i = 0; i < 2; i++) {
+      const x = -120 - ((beat * (i ? 48 : 21)) % 1750)
+      g.drawImage(skyline[i], x, 300)
+      if (x + 1750 < 1440) g.drawImage(skyline[i], x + 1750, 300)
+    }
     rect(0, 675, 1440, 135, ink)
     rect(0, 675, 1440, 6, '#887bfa')
     for (let j = 0; j < 16; j++) {
@@ -250,7 +274,7 @@ export async function create(board) {
   ]
   function spectator() {
     if (!cheerSheet.naturalWidth) return
-    const age = beat - flash,
+    const age = Math.max(0, beat - flash),
       hold = notes.find((n) => n.held)
     const miss = feedback === 'MISS' && age < 0.78
     const active = hold || (feedback && age < 0.68 && !miss)
@@ -300,7 +324,7 @@ export async function create(board) {
   function dash(lane) {
     const n = notes.find((n) => n.lane === lane && !n.done)
     const held = !!n?.held,
-      age = beat - Math.max(strikes[lane], releases[lane])
+      age = Math.max(0, beat - Math.max(strikes[lane], releases[lane]))
     const dt = beat - feints[lane]
     const feint = dt < 0.32 ? 0.55 * Math.sin((pi * dt) / 0.32) : 0
     const approach = auto && n ? ease(1 - (n.at - beat) / 0.23) : 0
@@ -389,6 +413,10 @@ export async function create(board) {
     else path(lane ? 'M-10 21 L0 29 L10 21Z' : 'M-10 28 L0 20 L10 28Z', ink)
     g.restore()
   }
+  const rays = Array.from({ length: 13 }, (_, i) => {
+    const r = 50 + ((i * 43) % 110)
+    return { dx: Math.sin(i * 2.4) * r, dy: Math.cos(i * 2.4) * r, color: r < 100 ? lemon : paper }
+  })
   function draw() {
     g.lineJoin = 'round'
     g.lineCap = 'round'
@@ -428,12 +456,11 @@ export async function create(board) {
     playerBlock()
     for (const b of burst) {
       const f = (beat - b.at) / 0.75
-      star(
-        target + Math.sin(b.a) * b.r * f,
-        lanes[b.lane] + Math.cos(b.a) * b.r * f,
-        13 * (1 - f),
-        b.r < 100 ? lemon : paper,
-      )
+      if (f < 0 || f >= 1) continue
+      if (b.r)
+        star(target + Math.sin(b.a) * b.r * f, lanes[b.lane] + Math.cos(b.a) * b.r * f, 13 * (1 - f), paper)
+      else
+        for (const ray of rays) star(target + ray.dx * f, lanes[b.lane] + ray.dy * f, 13 * (1 - f), ray.color)
     }
     if (feedback && beat - flash < 0.88) {
       g.save()

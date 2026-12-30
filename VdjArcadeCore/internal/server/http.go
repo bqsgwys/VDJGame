@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"mime"
@@ -84,6 +85,16 @@ func Handler(m *games.Manager, h *hub.Hub) http.Handler {
 			w.Header().Set("Content-Type", typ)
 		}
 		if content, ok := f.(io.ReadSeeker); ok {
+			// Revalidate artwork on each load. Pages and code must always
+			// reflect the current game pack, including after a hot reload.
+			if len(parts) == 4 && parts[0] == "custom" && parts[1] == "game" &&
+				strings.HasPrefix(parts[3], "assets/") && !stat.ModTime().IsZero() {
+				switch strings.ToLower(path.Ext(name)) {
+				case ".png", ".webp", ".jpg", ".jpeg":
+					w.Header().Set("Cache-Control", "private, no-cache")
+					w.Header().Set("ETag", fmt.Sprintf(`W/"%x-%x"`, stat.ModTime().UnixNano(), stat.Size()))
+				}
+			}
 			http.ServeContent(w, r, name, stat.ModTime(), content)
 			return
 		}

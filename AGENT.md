@@ -48,7 +48,7 @@ cd ..
 
 ## 3. 四端浏览器验收
 
-在 `VdjArcadeCore` 下运行 `node tests/aniso_match.mjs` 和 `node tests/aniso_games.mjs` 检查星糖系列规则。依照[四端浏览器验收](VdjArcadeCore/README.md#四端浏览器验收)安装固定版本测试依赖并设置 `NODE_PATH`，执行 `node tests/browser.cjs`。已有自定义产物时传入本机程序路径。测试自动分配端口、启动服务、注入模拟曲目、验证七款 ANISO 游戏、执行双人联调和 15 秒连点游戏并关闭测试进程。通过标志为 `Browser acceptance passed` 和小于 1000 ms 的退出时间。截图位于 `VdjArcadeCore/tmp/`。
+在 `VdjArcadeCore` 下运行 `node tests/aniso_match.mjs`、`node tests/aniso_games.mjs` 和 `node tests/stream.mjs` 检查游戏规则、快照还原、网络抖动与传输积压。依照[四端浏览器验收](VdjArcadeCore/README.md#四端浏览器验收)安装固定版本测试依赖并设置 `NODE_PATH`，执行 `node tests/browser.cjs`。已有自定义产物时传入本机程序路径。测试自动分配端口、启动服务、注入模拟曲目、验证七款 ANISO 游戏、执行双人联调和 15 秒连点游戏并关闭测试进程。通过标志为 `Browser acceptance passed` 和小于 1000 ms 的退出时间。截图位于 `VdjArcadeCore/tmp/`。
 
 ## 4. Windows 插件与整合包
 

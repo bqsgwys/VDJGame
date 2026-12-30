@@ -41,7 +41,7 @@ function tile(g, id, u, v) {
   g.restore()
 }
 
-function paint(g, s, old, p) {
+function backdrop(g) {
   // The 4 × 5 playable area of the supplied 960 × 540 elevator is square.
   if (floor) g.drawImage(floor, 243, 31, 476, 476, 0, 0, cols, rows)
   else {
@@ -62,7 +62,30 @@ function paint(g, s, old, p) {
     }
   }
   g.restore()
+}
+
+// During a slide, reuse the background and the nine stationary portraits.
+const layer = document.createElement('canvas')
+let previous
+function paint(g, s, old, p) {
+  const moved = (pos, id) => old && old.blocks[id] !== pos
+  if (previous !== s) {
+    previous = s
+    if (layer.width !== g.canvas.width || layer.height !== g.canvas.height) {
+      layer.width = g.canvas.width
+      layer.height = g.canvas.height
+    }
+    const ctx = layer.getContext('2d')
+    ctx.setTransform(g.getTransform())
+    ctx.clearRect(0, 0, cols, rows)
+    backdrop(ctx)
+    s.blocks.forEach((pos, id) => {
+      if (!moved(pos, id)) tile(ctx, id, x(pos), y(pos))
+    })
+  }
+  g.drawImage(layer, 0, 0, cols, rows)
   s.blocks.forEach((pos, id) => {
+    if (!moved(pos, id)) return
     const from = old?.blocks[id] ?? pos
     const mix = (a, b) => b + (a - b) * (1 - p) ** 3
     tile(g, id, mix(x(from), x(pos)), mix(y(from), y(pos)))

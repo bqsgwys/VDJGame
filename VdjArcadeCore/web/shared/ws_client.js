@@ -10,6 +10,23 @@
   const field = role === 'admin' ? 'pin' : 'key';
   let key = params.get(field) || params.get('key') || sessionStorage.getItem('arc-'+role) || '';
   let ws, tries = 0, heartbeat, superseded = false, toastTimer;
+  // Under upload pressure, keep only the newest unsent board. Never queue
+  // an action behind obsolete frames, or leak a board to another session.
+  let pending,flushTimer;
+  function clearPending(){
+    clearTimeout(flushTimer);
+    pending=flushTimer=null;
+  }
+  function flush(force=false){
+    if(!pending)return;
+    if(ws?.readyState!==WebSocket.OPEN)return clearPending();
+    if(!force&&ws.bufferedAmount>8192){
+      flushTimer=setTimeout(flush,16);
+      return;
+    }
+    ws.send(JSON.stringify(pending));
+    clearPending();
+  }
   function emit(type, data, raw) {
     for (const fn of sinks.get(type) || []) fn(data,raw);
   }
@@ -52,6 +69,7 @@
     url.searchParams.set('role',role);
     if(page){
       url.searchParams.set('page',page);
+      url.searchParams.set('score_only','1');
       if(resume)url.searchParams.set('resume','1');
     }
     if (key) url.searchParams.set(field,key);
@@ -61,6 +79,8 @@
     client.onmessage=ev=>{
       if(client!==ws)return;
       const packet = JSON.parse(ev.data);
+      if(packet.type==='room_state'&&pending&&
+         (packet.data.phase!=='PLAYING'||pending.round!==packet.data.round))clearPending();
       if (packet.type==='room_state'&&!joined) {
         joined=true;
         clearInterval(heartbeat);
@@ -71,6 +91,7 @@
     };
     client.onclose=async ev=>{
       if (ws!==client) return;
+      clearPending();
       clearInterval(heartbeat);
       emit('connected',false);
       if (ev.code===4001) {
@@ -94,6 +115,13 @@
     on(type,fn){if(!sinks.has(type))sinks.set(type,[]);sinks.get(type).push(fn)},
     send(type,data,round=0){
       if(ws?.readyState!==WebSocket.OPEN){if(type!=='heartbeat')toast('连接中，请稍后再试');return false}
+      if(type==='snapshot'&&(pending||ws.bufferedAmount>8192)){
+        pending={type,data,round};
+        if(data.ending||data.paused||data.ready)flush(true);
+        else if(!flushTimer)flush();
+        return true;
+      }
+      if(type==='game_event')flush(true);
       ws.send(JSON.stringify({type,data,round}));return true;
     }
   };

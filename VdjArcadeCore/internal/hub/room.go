@@ -149,11 +149,41 @@ func (h *Hub) player(p *peer, msg Message, now time.Time) {
 		}
 	}
 }
+
+// New lobby clients only display the active solo player's score. Older
+// clients, screens and both competitors still receive full snapshots.
+func (h *Hub) spectatorScore(p *peer, slot string, data json.RawMessage) bool {
+	if !p.scoreOnly || h.room.Mode != "1p" || p.role == slot || (p.role != "p1" && p.role != "p2") {
+		return false
+	}
+	var state struct {
+		Score int64 `json:"score"`
+	}
+	if json.Unmarshal(data, &state) != nil {
+		return false
+	}
+	if !p.hasScore || p.scoreRound != h.room.Round || state.Score != p.lastScore {
+		p.hasScore, p.scoreRound, p.lastScore = true, h.room.Round, state.Score
+		p.enqueue(wire("snapshot", slot, state, h.room.Round), slot)
+	}
+	return true
+}
+
 func (h *Hub) relay(p *peer, kind string, data json.RawMessage) {
-	packet := wire(kind, p.role, data, h.room.Round)
+	var packet []byte
 	for other := range h.peers {
 		if other != p && (other.role == "screen" || other.role == "p1" || other.role == "p2") {
-			h.send(other, packet)
+			if kind == "snapshot" && h.spectatorScore(other, p.role, data) {
+				continue
+			}
+			if packet == nil {
+				packet = wire(kind, p.role, data, h.room.Round)
+			}
+			if kind == "snapshot" {
+				other.enqueue(packet, p.role)
+			} else {
+				h.send(other, packet)
+			}
 		}
 	}
 }

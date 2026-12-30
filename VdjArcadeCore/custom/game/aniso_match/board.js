@@ -166,7 +166,7 @@ function paint(ctx, { cells, chosen, fx }, progress) {
   const { pair, remove, fall, gone, bursts, gifts } = fx || {}
   ctx.clearRect(0, 0, 480, 800)
   for (let i = 0; i < N; i++) {
-    if (gone?.includes(i)) continue
+    if (gone?.has(i)) continue
     let x = 40 + (i % W) * 80,
       y = 40 + Math.floor(i / W) * 80,
       size = 80
@@ -176,7 +176,7 @@ function paint(ctx, { cells, chosen, fx }, progress) {
       y += progress * (row(j) - row(i)) * 80
     }
     if (fall) y -= fall[i] * 80 * (1 - progress)
-    if (remove?.includes(i)) {
+    if (remove?.has(i)) {
       size = 80 * (1 - progress)
       ctx.fillStyle = '#fff'
       for (let k = 0; k < 7; k++) {
@@ -214,21 +214,24 @@ export function createView() {
     cancelAnimationFrame(raf)
     const { fx, ms, combo } = state
     const value = String(state.score).padStart(6, '0')
-    score.textContent = value
-    score.style.setProperty('--digits', Math.max(6, value.length))
-    badge.textContent = '× ' + combo
+    if (score.textContent !== value) {
+      score.textContent = value
+      score.style.setProperty('--digits', Math.max(6, value.length))
+    }
+    if (badge.textContent !== '× ' + combo) badge.textContent = '× ' + combo
     badge.classList.toggle('hot', combo > 1)
     if (fx?.miss) mascot.miss()
     else if (fx?.pair) mascot.ready()
     else if (fx?.remove) mascot.cheer(combo, fx.remove.length)
+    const frame = fx ? {...state, fx:{...fx, gone:fx.gone && new Set(fx.gone), remove:fx.remove && new Set(fx.remove)}} : state
     if (!ms) {
-      paint(ctx, state, 1)
+      paint(ctx, frame, 1)
       return
     }
     const start = performance.now()
     function draw(now) {
       const p = Math.max(0, Math.min(1, (now - start) / ms))
-      paint(ctx, state, reduced ? 1 : p * p * (3 - 2 * p))
+      paint(ctx, frame, reduced ? 1 : p * p * (3 - 2 * p))
       if (p < 1) raf = requestAnimationFrame(draw)
       else done?.()
     }

@@ -127,7 +127,7 @@ backend/
 - `supported_modes` 缺失或为空时默认 `["1p"]`。双模式写 `["1p","2p"]`，也可仅写 `["2p"]`。`preferred_orientation` 可选 `portrait`、`landscape`、`any`，仅为元数据，游戏页自行适配横竖屏。
 - 支持独立演示的大屏页可在清单声明 `"supports_auto": true`，默认关闭。收到 `onStart` 的 `autoDemo === true` 时，房间仍为 `STANDBY`，`activePlayers` 为空。此时只在大屏模拟，保留透明 VJ 槽，`onReset` 时停止计时器。正常对局没有此标志，不能因手机暂时没有快照而自动演示。
 - 页面文件默认 `screen.html` 和 `play.html`，可改用游戏目录内其他相对路径。请用正斜杠，勿放入绝对路径、隐藏文件、符号链接或目录联接。清单使用 UTF-8 JSON，最大 64 KiB。损坏包跳过并进入 `warnings`。
-- 在控台点“热重载外部游戏”。`GET /api/games` 返回 `games` 和 `warnings`。每个项目有 `source`、`base_url`、`screen_url`、`play_url`、`revision`。外部资源在 `/custom/game/<id>/`，内置资源在 `/builtin/game/<id>/`，文件返回 `Cache-Control: no-store`。游戏页 URL 带最新修改时间生成的 `?v=`。进行中的 iframe 保持原局，下一局采用新目录。升级期间不要直接移除正在使用的资源。
+- 在控台点“热重载外部游戏”。`GET /api/games` 返回 `games` 和 `warnings`。每个项目有 `source`、`base_url`、`screen_url`、`play_url`、`revision`。外部资源在 `/custom/game/<id>/`，内置资源在 `/builtin/game/<id>/`，页面和代码使用 `Cache-Control: no-store`。外部游戏 `assets/` 下的 PNG、JPEG 和 WebP 图片可由浏览器私有缓存，每次使用前用 ETag 复验，未变更时返回 304。游戏页 URL 带最新修改时间生成的 `?v=`。进行中的 iframe 保持原局，下一局采用新目录。升级期间不要直接移除正在使用的资源。
 - 壳子覆盖遵循 `custom/web/admin/index.html`、`custom/web/shared/...`、`custom/web/games/diag_arcade/...` 等相同路径。壳子与场控具有同源权限，只能安装可信文件。外部包也能声明 VDJScript，部署前请审阅。
 
 ### 2. 纯 1P 手机页
@@ -172,6 +172,12 @@ sdk.ready()
 ~~~
 
 快照是可独立还原的 JSON 对象。请附上整数 `score`、`survived_ms` 供观战、断线和结算使用，其余字段自行定义。每条 WebSocket 消息上限 128 KiB。连续画面建议合并为每秒 10 至 20 次快照，大屏本地插值。游戏物理、难度、计分与结束条件都在前端完成。
+
+网络积压时，发送端和服务端会合并同一玩家还没发出的连续快照。游戏不能依赖每个中间帧都到达，攻击和结算等必须送达的事件请使用 `game_event`。手机断线后仍从服务端最后确认的完整快照恢复。单人局的旁观手机只订阅分数变化，旧客户端仍可接收完整快照。
+
+联动版三款游戏在大屏上按显示器刷新节奏绘制，手机负责碰撞、判定和得分。暂停、接管和结算时立即显示确认状态。潮汐战线和夜港突围在 185 毫秒、星轨速递在 245 毫秒没有新快照时停止推算，等待手机恢复。运行 `node tests/stream.mjs` 可模拟网络抖动和积压，验证暂停、轮次隔离和事件顺序。
+
+在四端测试环境运行 `node tests/browser.cjs --profile` 可单独测三款游戏，每款采样五秒。`screen.draws` 估算每秒实际重绘的画面数，`screen.p95gap` 是两次绘制间隔的第 95 百分位数，单位毫秒。`bytes` 和 `idle` 是每秒送到大屏和旁观手机的快照内容字节数，不含协议头。`wsP95` 是同一机器中从手机宿主发出到大屏宿主收包的第 95 百分位耗时，单位毫秒。现场的无线网络和 OBS 合成开销需另测。
 
 ### 3. 大屏页与自动槽位
 
