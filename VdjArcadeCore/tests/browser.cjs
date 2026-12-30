@@ -162,6 +162,102 @@ async function run(){
  await demo.getByText('AUTO 演示').waitFor();
  await demo.waitForFunction(()=>Number(document.getElementById('score').textContent)>0);
  await shot(demo,'match-demo');await demo.close();
+ // All three ANISO games share the on-air strip. The screen must never play
+ // its offline demo in a live room, even while waiting for the first input.
+ async function startGame(id,title,phone,frame){
+  await admin.selectOption('#games','aniso_'+id);
+  await phone.getByText(title,{exact:true}).waitFor();
+  assert(await admin.locator('#start2').isDisabled());
+  await click(phone,'solo');
+  await frame.locator('#finish:enabled').waitFor();
+  await s.getByText((phone===p1?'P1':'P2')+' · PLAY').waitFor();
+  await layout({fit:'outer',h:1080});
+  assert.equal(await (phone===p1?p2:p1).locator('#game').getAttribute('src'),'about:blank');
+  assert.equal((await pixel(870,470))[3],0,'OBS region must be transparent');
+  if(id!=='klotski'){
+   for(const pane of [frame,s])await pane.locator('#mascot img').evaluate(img=>img.decode());
+  }
+  for(const [width,height] of [[320,568],[844,390],[390,844]]){
+   await phone.setViewportSize({width,height});
+   await phone.waitForFunction(([w,h])=>innerWidth===w&&innerHeight===h,[width,height]);
+   // Mobile emulation resizes the parent before the sandboxed board.
+   await frame.locator('body').evaluate(async(el,[w,h])=>{
+    for(let t=0;t<30&&(innerWidth!==w||innerHeight!==h);t++)
+     await new Promise(requestAnimationFrame);
+    if(innerWidth!==w||innerHeight!==h)throw Error('game viewport did not resize');
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+   },[width,height]);
+   const clipped=await frame.locator('body').evaluate(el=>[...el.querySelectorAll('button,#board,header')].filter(b=>{
+    const r=b.getBoundingClientRect();
+    return r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight;
+   }).map(b=>b.id));
+   assert.deepEqual(clipped,[],id+' clipped on '+width+' × '+height);
+  }
+  await shot(phone,id+'-phone');await shot(screen,id+'-screen');
+  assert.equal(await canvas(frame)===await canvas(s),true,id+' opening boards differ');
+ }
+ async function swipe(phone,frame,x,y,dx,dy){
+  const r=await frame.locator('#board').boundingBox();
+  await phone.mouse.move(r.x+r.width*x,r.y+r.height*y);await phone.mouse.down();
+  await phone.mouse.move(r.x+r.width*(x+dx),r.y+r.height*(y+dy),{steps:5});await phone.mouse.up();
+ }
+ await startGame('snake','星糖贪吃蛇',p1,a);
+ await screen.waitForFunction(()=>window.latest.snake?.length===7&&window.latest.ready);
+ await swipe(p1,a,.3,.5,.2,0);
+ await screen.waitForFunction(()=>window.latest.score>=10);
+ await p1.reload();
+ await a.getByText('继续',{exact:true}).waitFor();
+ await screen.waitForFunction(()=>window.latest.paused&&window.latest.score>=10);
+ const head=await screen.evaluate(()=>window.latest.snake[0]);
+ await delay(380);
+ assert.equal(await screen.evaluate(()=>window.latest.snake[0]),head);
+ await a.locator('#pause').tap();
+ await screen.waitForSelector('#result');
+ assert.equal(await screen.evaluate(()=>window.latest.end),'wall');
+ await click(admin,'standby');
+
+ await startGame('blocks','星糖落块',p2,b);
+ await screen.waitForFunction(()=>window.latest.grid?.length===112&&window.latest.ready);
+ await b.locator('#board').tap();
+ await screen.waitForFunction(()=>window.latest.piece[0]==='51');
+ await b.locator('#left').tap();
+ await screen.waitForFunction(()=>window.latest.x===2);
+ await b.locator('#right').tap();
+ await screen.waitForFunction(()=>window.latest.x===3);
+ await swipe(p2,b,.6,.3,0,.3);
+ await screen.waitForFunction(()=>window.latest.lines===2&&window.latest.score===465);
+ await b.locator('#pause').tap();
+ await screen.waitForFunction(()=>window.latest.paused);
+ const grid=await screen.evaluate(()=>window.latest.grid);
+ await p2.reload();
+ await b.getByText('继续',{exact:true}).waitFor();
+ assert.deepEqual(await screen.evaluate(()=>window.latest.grid),grid);
+ assert.equal(await canvas(b)===await canvas(s),true,'resumed block boards differ');
+ await b.locator('#finish').tap();await screen.waitForSelector('#result');
+ assert.equal(await screen.locator('#result strong').innerText(),'465 分');
+ await click(admin,'standby');
+
+ await startGame('klotski','星糖华容道',p1,a);
+ assert.equal(await a.locator('#mascot img,#hint').count(),0);
+ await swipe(p1,a,.125,.9,.25,0);
+ await screen.waitForFunction(()=>window.latest.blocks?.[8]===17&&window.latest.moves===1);
+ await p1.reload();
+ await a.locator('#undo:enabled').waitFor();
+ await a.locator('#undo').tap();
+ await screen.waitForFunction(()=>window.latest.blocks[8]===16&&window.latest.moves===0);
+ await swipe(p1,a,.875,.9,-.25,0);
+ await screen.waitForFunction(()=>window.latest.blocks[9]===18);
+ await a.locator('#reset').tap();
+ await screen.waitForFunction(()=>window.latest.blocks[9]===19&&window.latest.moves===0);
+ await a.locator('#finish').tap();await screen.waitForSelector('#result');
+ assert.equal(await screen.locator('#result strong').innerText(),'0 分');
+ await click(admin,'standby');
+ for(const id of ['snake','blocks','klotski']){
+  const preview=await open('/custom/game/aniso_'+id+'/screen.html',1280,720);
+  await preview.getByText('AUTO 演示').waitFor();
+  await preview.waitForFunction(id=>Number(document.getElementById(id==='klotski'?'combo':'score').textContent)>0,id);
+  await shot(preview,id+'-demo');await preview.close();
+ }
  await admin.locator('#preview').check();
  await admin.selectOption('#games','diag_arcade');
  await p1.getByText('脉冲联调',{exact:true}).waitFor();

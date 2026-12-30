@@ -56,7 +56,7 @@ cd ..
 
 ## 3. 四端浏览器验收
 
-依照[四端浏览器验收](VdjArcadeCore/README.md#四端浏览器验收)在 `VdjArcadeCore` 下安装固定版本测试依赖并设置 `NODE_PATH`，执行 `node tests/browser.cjs`。已有自定义产物时传入本机程序路径。测试自动分配端口、启动服务、注入模拟曲目、执行 15 秒连点游戏并关闭测试进程。通过标志为 `Browser acceptance passed` 和小于 1000 ms 的退出时间。截图位于 `VdjArcadeCore/tmp/`。
+在 `VdjArcadeCore` 下运行 `node tests/aniso_match.mjs` 和 `node tests/aniso_games.mjs` 检查星糖系列规则。依照[四端浏览器验收](VdjArcadeCore/README.md#四端浏览器验收)安装固定版本测试依赖并设置 `NODE_PATH`，执行 `node tests/browser.cjs`。已有自定义产物时传入本机程序路径。测试自动分配端口、启动服务、注入模拟曲目、验证四款星糖游戏、执行双人联调和 15 秒连点游戏并关闭测试进程。通过标志为 `Browser acceptance passed` 和小于 1000 ms 的退出时间。截图位于 `VdjArcadeCore/tmp/`。
 
 ## 4. Windows 插件与整合包
 
@@ -77,7 +77,7 @@ Get-FileHash -Algorithm SHA256 .\dist\VdjGameBridge_Arcade.zip
 
 按 [首次部署](VdjArcadeCore/README.md#首次部署) 搭建受控测试环境。自动化回归无需更新正式演出环境或更改防火墙。
 
-1. 在安装目录已确认、VirtualDJ 已退出时安装。启动后检查 `http://127.0.0.1:8080/api/games` 和 `/admin`。干净环境预期有 `diag_arcade`、`sample_tap` 两个游戏，无告警。
+1. 在安装目录已确认、VirtualDJ 已退出时安装。启动后检查 `http://127.0.0.1:8080/api/games` 和 `/admin`。从当前源码构建的干净整合包预期有 `diag_arcade`、`sample_tap`、`aniso_match`、`aniso_snake`、`aniso_blocks`、`aniso_klotski` 六个游戏，无告警。
 2. 场控查看 VDJ 心跳。先用 Mock 模式测试，两台手机分别打开 `/play/p1`、`/play/p2`。检查单人观战隔离、双人准备、断线接管和结算。
 3. 配好 OBS 单场景后分别验证先开 OBS、后开 OBS。确认在线大屏不会因 OBS 重连被刷新，手动刷新可用。检查 VJ 槽位变化和待机恢复。
 4. 在插件齿轮修改测试设置并保存，确认 PID 和服务状态更新。使用原配置恢复后退出 VirtualDJ，检查子进程退出、端口释放和持久化。故障回滚优先使用步骤 4 的隔离测试。

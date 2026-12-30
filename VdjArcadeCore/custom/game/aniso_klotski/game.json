@@ -1,0 +1,10 @@
+{
+  "id": "aniso_klotski",
+  "name": "星糖华容道",
+  "version": "1.0.0",
+  "description": "拖动方块，让金色主块到达底部中央的出口。步数越少，通关得分越高。",
+  "supported_modes": ["1p"],
+  "preferred_orientation": "portrait",
+  "screen_page": "screen.html",
+  "play_page": "play.html"
+}

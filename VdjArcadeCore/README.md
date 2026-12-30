@@ -1,6 +1,6 @@
 # VdjArcadeCore
 
-Go 单文件互动游戏服务，可在 Linux、macOS 和 Windows 上开发。VirtualDJ 提供曲目状态，OBS 合成大屏，手机计算游戏，Go 负责房间、中继、结算和设备协调。内置的 `diag_arcade` 可独立运行。发行包另带 `custom/game/sample_tap`，用来验证外部单人游戏可以随时装入。
+Go 单文件互动游戏服务，可在 Linux、macOS 和 Windows 上开发。VirtualDJ 提供曲目状态，OBS 合成大屏，手机计算游戏，Go 负责房间、中继、结算和设备协调。内置的 `diag_arcade` 可独立运行。从当前源码构建时会另带星糖系列和 `sample_tap` 外部单人游戏。
 
 如果在非 Windows 机器开发，从[跨平台构建](#跨平台构建)开始。下文的首次部署适用于 Windows x64 演出电脑。
 
@@ -64,6 +64,21 @@ Go 单文件互动游戏服务，可在 Linux、macOS 和 Windows 上开发。Vi
 - 配置、`show_state.json` 与 `records.json` 均相对 EXE。配置缺失时使用 [默认模板](config.example.json)。后两者以同目录临时文件写入、同步、关闭和重命名保存。每个游戏按单人最高分留纪录，同分取更长存活时间。纪录跨重启保留，下一场前由场控确认清除。未结算的对局和页面控制权只保留到服务重启。
 
 单独打开 [大屏视觉预览](http://127.0.0.1:8080/screen?demo=1) 可以查看示例歌牌、公告和底图。此页不连接房间。OBS 正式浏览器源请使用不带参数的 `/screen`，并关闭控台里的脱机预览底图。
+
+## 星糖系列
+
+在控台选择游戏，从 P1 或 P2 点「单人开始」。另一台手机只观战。大屏左侧显示比赛、曲目、DJ 和北京时间，右侧保留透明 VJ 区。单独打开 `/custom/game/<id>/screen.html` 可看自动演示，演示不会向房间提交分数。
+
+| 游戏 | 手机操作 | 结算 |
+| --- | --- | --- |
+| 星糖连消 `aniso_match` | 滑动换糖，双击特殊糖引爆 | 点「结束结算」后等本次连锁结束 |
+| 星糖贪吃蛇 `aniso_snake` | 滑动或按方向键转弯，不能直接掉头 | 普通糖 10 分，每第五颗金星 50 分。撞墙、撞身或填满棋盘自动结算 |
+| 星糖落块 `aniso_blocks` | 点按旋转，横滑平移，下滑直落。可长按左右和下移键，虚线框标记落点 | 每块 5 分，一次消除 n 行加 100 × n² 分。同一批消行中的金星清除所在列，每列另加 30 分。新块无处放置时结算 |
+| 星糖华容道 `aniso_klotski` | 拖动方块，为金色主块让路。可撤销最近 256 步或重新开始 | 底部中央为出口。每移动一格算一步，通关得 10000 分减去步数 × 10，最低 1000 分。提前结束按主块下移的行数每行 100 分 |
+
+贪吃蛇和落块等第一次操作或点「开始」才移动，切到后台或重新接管时暂停，点「继续」恢复。三款新游戏都可提前结束。华容道采用传统「横刀立马」布局，玩法参考 [BanGKlotski](https://github.com/fflow2023/BanGKlotski)，使用自绘几何块，无解题提示。
+
+**热更新请一并复制四个 `aniso_*` 目录**到 `backend/custom/game/`，然后在控台点「热重载外部游戏」。三个新包复用同级 `aniso_match` 的画面组件、样式和素材，请保持目录名不变。更新文件清单见 `scripts/game_files.txt`。
 
 ## 外部双页游戏包（纯 1P / 1P~2P）与 `data-slot` 占位开发指南
 
@@ -247,7 +262,7 @@ echo "$preview"
 "$preview/game_server"
 ~~~
 
-在另一个终端运行 `curl -fsS http://127.0.0.1:18080/api/games`，应列出 `diag_arcade` 和 `sample_tap`，`warnings` 为空。在浏览器分别打开 [控台](http://127.0.0.1:18080/admin)、[大屏](http://127.0.0.1:18080/screen)、[P1](http://127.0.0.1:18080/play/p1) 和 [P2](http://127.0.0.1:18080/play/p2)。展开“调试与维护”，注入模拟曲目并勾选预览底图，轮流测试单人和双人开局。按 Ctrl+C 正常退出，检查 `"$preview/show_state.json"` 与 `"$preview/records.json"`。此预演不连接本机 VirtualDJ 或 OBS。
+在另一个终端运行 `curl -fsS http://127.0.0.1:18080/api/games`，应列出 `diag_arcade`、`sample_tap` 和四款星糖游戏，`warnings` 为空。在浏览器分别打开 [控台](http://127.0.0.1:18080/admin)、[大屏](http://127.0.0.1:18080/screen)、[P1](http://127.0.0.1:18080/play/p1) 和 [P2](http://127.0.0.1:18080/play/p2)。展开“调试与维护”，注入模拟曲目并勾选预览底图，轮流测试单人和双人开局。按 Ctrl+C 正常退出，检查 `"$preview/show_state.json"` 与 `"$preview/records.json"`。此预演不连接本机 VirtualDJ 或 OBS。
 
 **交叉编译** 按需要选一条执行。目标输出各自独立，命令不会更改调用终端的 `GOOS`、`GOARCH`。
 
@@ -279,7 +294,7 @@ CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o dist/window
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
 ~~~
 
-脚本先运行 Go 测试，输出 `dist\game_server.exe`、配置模板、首次生成的默认 `config.json`、`custom\game\sample_tap` 和两个防火墙脚本。重复构建保留已有的 `dist\config.json`。开发配置与状态文件不进 Git。仅构建单文件时可单独运行以下命令。
+脚本先运行 Go 测试，输出 `dist\game_server.exe`、配置模板、首次生成的默认 `config.json`、外部游戏和两个防火墙脚本。重复构建保留已有的 `dist\config.json`。开发配置与状态文件不进 Git。仅构建单文件时可单独运行以下命令。
 
 ~~~powershell
 $env:CGO_ENABLED = '0'
@@ -291,6 +306,8 @@ go build -ldflags="-s -w" -o dist/game_server.exe ./cmd/game_server
 ~~~
 
 ### 四端浏览器验收
+
+在 `VdjArcadeCore` 运行 `node tests/aniso_match.mjs` 和 `node tests/aniso_games.mjs` 可独立检查四款游戏的规则与快照恢复。四端测试另覆盖实机尺寸模拟、P1 和 P2 单独开局、暂停接管、棋盘同步、出局结算和大屏演示。
 
 Go 测试使用临时目录、回环 UDP、真实 WebSocket 和本地模拟 OBS。Windows 批处理测试用替身记录命令参数，不改变防火墙。额外的浏览器测试需要 [Node.js](https://nodejs.org/en/download) 与 [Chrome](https://www.google.com/chrome/)，已验证 Node 24 与 `playwright-core@1.66.1`。它们仅用于开发验收。先按前文构建**本机**程序，运行浏览器测试前无需手动启动服务。
 

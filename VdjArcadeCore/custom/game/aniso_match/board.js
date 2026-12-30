@@ -1,4 +1,5 @@
 import { W, N, col, row, BLAST, CROSS, PRISM } from './engine.js'
+import { pieces as candy } from './candy.js'
 import { createMascot } from './mascot.js'
 function starPath(g, x, y, r, inner = 0.48, count = 5) {
   g.beginPath()
@@ -158,44 +159,10 @@ function blastFX(g, bursts, p) {
 }
 
 const $ = (s) => document.querySelector(s)
-const board = $('#board'),
-  ctx = board.getContext('2d')
-
-const icons = ['★', '♥', '◆', '✿', '⚡', '●'],
-  colors = ['#ffb727', '#fa4861', '#23caff', '#ca77ff', '#26dfa2', '#ff779d']
-const pieces = icons.map((symbol, i) => {
-  const image = document.createElement('canvas')
-  image.width = image.height = 80
-  const g = image.getContext('2d')
-  g.beginPath()
-  g.roundRect(4, 4, 72, 72, 19)
-  const fill = g.createLinearGradient(0, 0, 0, 79)
-  fill.addColorStop(0, 'white')
-  fill.addColorStop(0.17, colors[i])
-  fill.addColorStop(0.7, colors[i])
-  fill.addColorStop(1, ['#df6200', '#b01044', '#1259dc', '#7019c4', '#00a392', '#dc257b'][i])
-  g.fillStyle = fill
-  g.fill()
-  g.strokeStyle = '#ffffff99'
-  g.lineWidth = 2
-  g.stroke()
-  g.textAlign = 'center'
-  g.textBaseline = 'middle'
-  g.font = 'bold 50px "Segoe UI Symbol",sans-serif'
-  g.fillStyle = '#1126504f'
-  g.fillText(symbol + '︎', 40, 46)
-  g.fillStyle = 'white'
-  g.fillText(symbol + '︎', 40, 42)
-  return image
-})
-
+const pieces = [...candy]
 for (const type of [BLAST, CROSS, PRISM])
   for (let i = 0; i < 6; i++) pieces.push(specialIcon(pieces[i], type))
-document.querySelectorAll('#guide canvas').forEach((canvas, i) => {
-  canvas.width = canvas.height = 80
-  canvas.getContext('2d').drawImage(pieces[[7, 12, 18][i]], 0, 0)
-})
-function paint({ cells, chosen, fx }, progress) {
+function paint(ctx, { cells, chosen, fx }, progress) {
   const { pair, remove, fall, gone, bursts, gifts } = fx || {}
   ctx.clearRect(0, 0, 480, 800)
   for (let i = 0; i < N; i++) {
@@ -232,12 +199,18 @@ function paint({ cells, chosen, fx }, progress) {
 }
 
 export function createView() {
+  const ctx = $('#board').getContext('2d')
+  document.querySelectorAll('#guide canvas').forEach((canvas, i) => {
+    canvas.width = canvas.height = 80
+    canvas.getContext('2d').drawImage(pieces[[7, 12, 18][i]], 0, 0)
+  })
   const mascot = createMascot()
   const score = $('#score'),
     badge = $('#combo')
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches
   let raf = 0
   function display(state, done) {
+    if (state?.cells?.length !== N) return
     cancelAnimationFrame(raf)
     const { fx, ms, combo } = state
     const value = String(state.score).padStart(6, '0')
@@ -249,13 +222,13 @@ export function createView() {
     else if (fx?.pair) mascot.ready()
     else if (fx?.remove) mascot.cheer(combo, fx.remove.length)
     if (!ms) {
-      paint(state, 1)
+      paint(ctx, state, 1)
       return
     }
     const start = performance.now()
     function draw(now) {
       const p = Math.max(0, Math.min(1, (now - start) / ms))
-      paint(state, reduced ? 1 : p * p * (3 - 2 * p))
+      paint(ctx, state, reduced ? 1 : p * p * (3 - 2 * p))
       if (p < 1) raf = requestAnimationFrame(draw)
       else done?.()
     }
