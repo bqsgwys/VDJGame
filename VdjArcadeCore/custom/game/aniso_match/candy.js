@@ -1,9 +1,10 @@
 const icons = ['★', '♥', '◆', '✿', '⚡', '●'],
   colors = ['#ffb727', '#fa4861', '#23caff', '#ca77ff', '#26dfa2', '#ff779d']
-export const pieces = icons.map((symbol, i) => {
+export function candyBase(i, size = 80) {
   const image = document.createElement('canvas')
-  image.width = image.height = 80
+  image.width = image.height = size
   const g = image.getContext('2d')
+  g.scale(size / 80, size / 80)
   g.beginPath()
   g.roundRect(4, 4, 72, 72, 19)
   const fill = g.createLinearGradient(0, 0, 0, 79)
@@ -16,6 +17,14 @@ export const pieces = icons.map((symbol, i) => {
   g.strokeStyle = '#ffffff99'
   g.lineWidth = 2
   g.stroke()
+  return image
+}
+
+// Snake and Blocks keep the original symbols, including the gold star.
+function symbolTile(i, size) {
+  const image = candyBase(i, size)
+  const symbol = icons[i]
+  const g = image.getContext('2d')
   g.textAlign = 'center'
   g.textBaseline = 'middle'
   g.font = 'bold 50px "Segoe UI Symbol",sans-serif'
@@ -24,4 +33,42 @@ export const pieces = icons.map((symbol, i) => {
   g.fillStyle = 'white'
   g.fillText(symbol + '︎', 40, 42)
   return image
-})
+}
+export const pieces = icons.map((_, i) => symbolTile(i, 80))
+
+// Fetch only for Match. A failed image keeps the original symbols for its
+// colors without removing the other characters or changing any game rules.
+async function loadArt(name) {
+  const image = new Image()
+  image.crossOrigin = 'anonymous'
+  image.src = new URL('./assets/' + name + '.png', import.meta.url).href
+  try {
+    await image.decode()
+    return image
+  } catch {
+    return null
+  }
+}
+
+export async function matchPieces(size = 80) {
+  const [sheet, kita, octopus] = await Promise.all(['characters', 'kita', 'octopus'].map(loadArt))
+  // Color order is shared with the engine and the special candy backgrounds.
+  return [
+    [sheet, 632, 34, 589, 588],   // yellow plush
+    [kita],                       // red
+    [octopus],                    // blue
+    [sheet, 17, 52, 610, 564],    // purple elf
+    [sheet, 639, 655, 590, 553],  // green chicken
+    [sheet, 16, 694, 611, 512]    // pink pig
+  ].map(([image, x = 0, y = 0, width, height], color) => {
+    if (!image) return size === 80 ? pieces[color] : symbolTile(color, size)
+    const w = width ?? image.naturalWidth
+    const h = height ?? image.naturalHeight
+    const tile = candyBase(color, size)
+    const g = tile.getContext('2d')
+    const k = 64 / Math.max(w, h)
+    g.imageSmoothingQuality = 'high'
+    g.drawImage(image, x, y, w, h, 40 - w * k / 2, 40 - h * k / 2, w * k, h * k)
+    return tile
+  })
+}

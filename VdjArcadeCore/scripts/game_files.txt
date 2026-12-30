@@ -8,6 +8,9 @@ aniso_match/engine.js
 aniso_match/mascot.js
 aniso_match/style.css
 aniso_match/assets/cheer.png
+aniso_match/assets/characters.png
+aniso_match/assets/kita.png
+aniso_match/assets/octopus.png
 aniso_match/assets/harbor.png
 aniso_match/assets/vj.png
 sample_tap/game.json

@@ -109,6 +109,13 @@ async function run(){
  await screen.waitForFunction(()=>getComputedStyle(document.getElementById('notice')).opacity==='1');
  assert.equal(await p2.locator('#game').getAttribute('src'),'about:blank');
  await screen.waitForFunction(()=>window.latest?.cells?.length===60);
+ // Check the actual sheet in the opaque game frame. Both ends could
+ // otherwise fall back to symbols and still produce identical canvases.
+ const changedColors=frame=>frame.locator('#board').evaluate(async()=>{
+  const {matchPieces,pieces}=await import('./candy.js');
+  return (await matchPieces()).map((tile,i)=>tile.toDataURL()!==pieces[i].toDataURL());
+ });
+ for(const frame of [a,s])assert.deepEqual(await changedColors(frame),Array(6).fill(true));
  await delay(1200);
  assert.equal(await screen.evaluate(()=>window.latest.score),0,'no autoplay in a live room');
  await shot(p1,'match-phone');await shot(screen,'match-screen');

@@ -1,5 +1,5 @@
 import { W, N, col, row, BLAST, CROSS, PRISM } from './engine.js'
-import { pieces as candy } from './candy.js'
+import { candyBase, matchPieces } from './candy.js'
 import { createMascot } from './mascot.js'
 function starPath(g, x, y, r, inner = 0.48, count = 5) {
   g.beginPath()
@@ -159,9 +159,9 @@ function blastFX(g, bursts, p) {
 }
 
 const $ = (s) => document.querySelector(s)
-const pieces = [...candy]
+const pieces = await matchPieces()
 for (const type of [BLAST, CROSS, PRISM])
-  for (let i = 0; i < 6; i++) pieces.push(specialIcon(pieces[i], type))
+  for (let i = 0; i < 6; i++) pieces.push(specialIcon(candyBase(i), type))
 function paint(ctx, { cells, chosen, fx }, progress) {
   const { pair, remove, fall, gone, bursts, gifts } = fx || {}
   ctx.clearRect(0, 0, 480, 800)
