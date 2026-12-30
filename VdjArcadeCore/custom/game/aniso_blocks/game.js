@@ -1,10 +1,11 @@
 import { mount } from '../aniso_match/arcade.js'
-import { pieces } from '../aniso_match/candy.js'
+import { matchPieces } from '../aniso_match/candy.js'
 import { field, sparkles } from '../aniso_match/field.js'
 import * as engine from './engine.js'
 
 const { cols, rows, cells, landing } = engine
 const background = field(cols, rows)
+const pieces = await matchPieces(96, { goldStar: true })
 let preview
 
 function setup(box) {

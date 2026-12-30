@@ -22,20 +22,21 @@ import (
 var idPattern = regexp.MustCompile("^[a-z0-9_-]+$")
 
 type Game struct {
-	ID          string       `json:"id"`
-	Name        string       `json:"name"`
-	Version     string       `json:"version"`
-	Description string       `json:"description"`
-	Modes       []string     `json:"supported_modes"`
-	Orientation string       `json:"preferred_orientation"`
-	ScreenPage  string       `json:"screen_page"`
-	PlayPage    string       `json:"play_page"`
-	Hooks       config.Hooks `json:"vdj_hooks"`
-	ScreenURL   string       `json:"screen_url"`
-	PlayURL     string       `json:"play_url"`
-	BaseURL     string       `json:"base_url"`
-	Source      string       `json:"source"`
-	Revision    string       `json:"revision"`
+	ID           string       `json:"id"`
+	Name         string       `json:"name"`
+	Version      string       `json:"version"`
+	Description  string       `json:"description"`
+	Modes        []string     `json:"supported_modes"`
+	SupportsAuto bool         `json:"supports_auto,omitempty"`
+	Orientation  string       `json:"preferred_orientation"`
+	ScreenPage   string       `json:"screen_page"`
+	PlayPage     string       `json:"play_page"`
+	Hooks        config.Hooks `json:"vdj_hooks"`
+	ScreenURL    string       `json:"screen_url"`
+	PlayURL      string       `json:"play_url"`
+	BaseURL      string       `json:"base_url"`
+	Source       string       `json:"source"`
+	Revision     string       `json:"revision"`
 }
 
 func (g Game) Supports(mode string) bool { return slices.Contains(g.Modes, mode) }

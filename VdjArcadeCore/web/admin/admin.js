@@ -11,10 +11,18 @@
    if(!room)return;
    const game=games.find(g=>g.id===room.game_id)||room.game;
    $('games').value=room.game_id;
-   $('phase').textContent=connected?({STANDBY:'待机',PLAYING:'进行中',RESULT:'结算'})[room.phase]:'连接中';
+   const auto=room.auto_demo===true;
+   $('phase').textContent=connected?({STANDBY:auto?'AUTO 演示中':'待机',PLAYING:'进行中',RESULT:'结算'})[room.phase]:'连接中';
    $('phase').dataset.phase=room.phase;
    led('p1',connected&&room.online.p1);led('p2',connected&&room.online.p2);
-   $('active').textContent=room.active_players.length?'参战 · '+room.active_players.join(' + ').toUpperCase():'等待开局';
+   $('active').textContent=room.active_players.length?'参战 · '+room.active_players.join(' + ').toUpperCase():auto?'真人开局后退出演示':'等待开局';
+   const button=$('autoDemo');
+   if(button){
+     button.hidden=!game.supports_auto;
+     button.disabled=!connected||room.phase!=='STANDBY'||!game.supports_auto;
+     button.setAttribute('aria-pressed',String(auto));
+     button.querySelector('span').textContent=auto?'停止大屏演示':'开启大屏演示';
+   }
    $('modes').replaceChildren(...game.supported_modes.map(m=>{
      const b=document.createElement('b');b.textContent=m.toUpperCase();b.dataset.mode=m;return b;
    }));
@@ -74,6 +82,7 @@
  $('games').onchange=()=>action('select_game',{game_id:value('games')});
  $('start1').onclick=()=>action('start_1p',{player:value('player')});
  $('start2').onclick=()=>action('start_2p');
+ $('autoDemo')?.addEventListener('click',()=>action('auto_demo',{enabled:!room.auto_demo,game_id:room.game_id}));
  for(const [id,cmd] of [['standby','standby'],['reload','reload_games'],['refresh','refresh_obs_screen']])$(id).onclick=()=>action(cmd);
  $('preview').onchange=()=>action('debug_vj_preview',{enabled:$('preview').checked});
  $('reset').onclick=()=>{if(confirm('清空全部游戏的今夜纪录？'))action('clear_records')};

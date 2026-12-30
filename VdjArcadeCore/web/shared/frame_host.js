@@ -2,6 +2,7 @@
   const net=ArcadeSocket,role=net.role,screen=role==='screen';
   let frame=document.querySelector('#game'),room,track,show,mounted='',ready=false,ended=false;
   let snapshots={},lastSlots,roundStart=0;
+  const autoDemo=()=>screen&&room.phase==='STANDBY'&&room.auto_demo===true;
   const post=(type,data)=>{if(ready)frame.contentWindow.postMessage({vdjHost:1,type,data},'*')};
   const context=()=>({role,gameId:room.game_id,baseUrl:room.game.base_url,mode:room.mode,
     phase:room.phase,activePlayers:room.active_players,round:room.round});
@@ -17,9 +18,9 @@
   }
   function mount(){
     if(!room||!track||!show)return;
-    const visible=room.phase!=='STANDBY'&&(screen||room.active_players.includes(role));
+    const visible=autoDemo()||(room.phase!=='STANDBY'&&(screen||room.active_players.includes(role)));
     const url=screen?room.game.screen_url:room.game.play_url;
-    const key=visible?[room.round,room.seed,url].join('/'):''; // keep the iframe alive during RESULT
+    const key=visible?[autoDemo()?'auto':room.round,room.seed,url].join('/'):''; // keep the iframe alive during RESULT
     if(mounted===key){
       if(ready){post('context',context());settle()}
       return;
@@ -38,8 +39,9 @@
     if(type==='ready'){
       if(ready)return;
       ready=true;post('context',context());
+      const timing=autoDemo()?{autoDemo:true,elapsed_ms:0}:{elapsed_ms:Math.max(0,Math.floor(performance.now()-roundStart))};
       post('start',{seed:room.seed,mode:room.mode,activePlayers:room.active_players,track,showState:show,
-        records:room.records,seq:room.claim_seq,resumeSnapshot:snapshots[role],elapsed_ms:Math.max(0,Math.floor(performance.now()-roundStart))});
+        records:room.records,seq:room.claim_seq,resumeSnapshot:snapshots[role],...timing});
       for(const [slot,value] of Object.entries(snapshots))deliver(slot,value);
       if(room.target)post('event',room.target);
       settle();
@@ -66,7 +68,7 @@
     const previous=room;room=r;
     mount();
     fire('room',r,previous);
-    if(screen&&lastSlots&&r.phase!=='STANDBY')fire('slots',lastSlots);
+    if(screen&&lastSlots&&mounted)fire('slots',lastSlots);
   });
   net.on('vdj_track',data=>{track=data.effective_track;post('track',track);fire('track',track);mount()});
   net.on('show_state',data=>{show=data;post('show',show);fire('show',show);mount()});

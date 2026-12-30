@@ -2,6 +2,7 @@
  const $=id=>document.getElementById(id),host=FrameHost,net=ArcadeSocket;
  const full={x:0,y:0,w:1920,h:1080,fit:'inner',blur:false,dim:0,visible:true};
  const demo=new URLSearchParams(location.search).get('demo')==='1';
+ const idle=r=>r?.phase==='STANDBY'&&!r.auto_demo;
  let slots={},scale=1,show={},track={},obs={},sent='',painted=false;
  // Measure only when type or slot geometry changes. The deck can send a
  // position update every 200 ms, which should never restart a title animation.
@@ -35,7 +36,7 @@
  function fit(){
    scale=Math.min(innerWidth/1920,innerHeight/1080)||1;
    $('stage').style.transform='scale('+scale+') translate(-50%,-50%)';
-   if(demo||host.room()?.phase==='STANDBY'){slots=standby();render()}
+   if(demo||idle(host.room())){slots=standby();render()}
  }
  function text(el,selector,value){
    const label=el.querySelector(selector);
@@ -78,7 +79,7 @@
    }
  }
  host.on('room',(r,old)=>{
-   if(r.phase==='STANDBY')slots=standby();
+   if(idle(r))slots=standby();
    const result=$('result');result.hidden=r.phase!=='RESULT';
    if(r.phase==='RESULT'){
      const out=r.result;

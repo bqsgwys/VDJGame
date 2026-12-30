@@ -78,13 +78,42 @@ async function run(){
  await shot(admin,'admin-mobile');await shot(p1,'p1');
  await admin.setViewportSize({width:1250,height:980});assert.equal(await columns(),2);await shot(admin,'admin-desktop');
  await admin.setViewportSize({width:390,height:844});
- send({type:'track_state',bpm:'155',title:'彩色の夜 🎧',artist:'Test',playing:true,position:.3});
+ const track={type:'track_state',bpm:'155',title:'彩色の夜 🎧',artist:'Test',playing:true,position:.3};
+ send(track);
  await admin.waitForSelector('#vdj.on');
  await admin.locator('#lineup button').first().click();
  await admin.fill('#notice','第二轮 · 即将开始');await admin.locator('#noticeForm button').click();
  await screen.waitForFunction(()=>['track','notice','dj'].every(id=>getComputedStyle(document.getElementById(id)).opacity==='1'));
  await shot(screen,'standby');
  assert.equal((await pixel(640,360))[3],0,'standby must be transparent');
+ const a=p1.frameLocator('#game'),b=p2.frameLocator('#game'),s=screen.frameLocator('#game');
+ const autoDemo=async id=>{
+  await click(admin,'autoDemo');
+  await admin.locator('#autoDemo[aria-pressed=true]').waitFor();
+  await s.getByText('AUTO 演示').waitFor();
+  await s.locator('#title').getByText('彩色の夜 🎧').waitFor();
+  await layout({fit:'outer',h:1080});
+  for(const phone of [p1,p2])assert.equal(await phone.locator('#game').getAttribute('src'),'about:blank');
+  assert(await screen.evaluate(()=>{
+   const r=FrameHost.room();
+   return r.auto_demo&&r.phase==='STANDBY'&&!r.active_players.length&&!r.result;
+  }));
+  const metric=id==='klotski'?'#combo':'#score';
+  await s.locator(metric).filter({hasText:/[1-9]/}).waitFor();
+  await screen.waitForFunction(()=>['track','dj'].every(id=>getComputedStyle(document.getElementById(id)).opacity==='0'));
+  assert.equal((await pixel(870,470))[3],0,'AUTO must reveal OBS video');
+ };
+ await autoDemo('match');
+ await shot(admin,'admin-auto');await shot(screen,'match-auto');
+ await admin.reload();
+ await admin.locator('#autoDemo[aria-pressed=true]').waitFor();
+ await screen.reload();await s.getByText('AUTO 演示').waitFor();
+ await click(admin,'autoDemo');
+ await screen.waitForFunction(()=>!FrameHost.room()?.auto_demo&&document.getElementById('game').hidden);
+ await layout({x:0,y:0,w:1920,h:1080,fit:'inner'});
+ assert.equal(await screen.locator('#game').getAttribute('src'),'about:blank');
+ send(track);
+ await admin.waitForSelector('#vdj.on');
  await admin.fill('#title','手动覆盖');await admin.locator('#trackForm button').click();
  await screen.waitForFunction(()=>document.querySelector('#track strong').textContent==='手动覆盖');
  await click(admin,'clearTrack');
@@ -95,7 +124,6 @@ async function run(){
  await admin.locator('#cmdForm button').click();
  assert.equal(JSON.parse((await cmd)[0]).cmd,'set test 1');
  await click(admin,'refresh');await click(admin,'reload');
- const a=p1.frameLocator('#game'),b=p2.frameLocator('#game'),s=screen.frameLocator('#game');
  // The featured game is an untimed solo round. Only the phone produces moves.
  assert.equal(await admin.inputValue('#games'),'aniso_match');
  assert(await admin.locator('#start2').isDisabled());
@@ -175,11 +203,17 @@ async function run(){
   await admin.selectOption('#games','aniso_'+id);
   await phone.getByText(title,{exact:true}).waitFor();
   assert(await admin.locator('#start2').isDisabled());
+  await autoDemo(id);
+  await shot(screen,id+'-auto');
   await click(phone,'solo');
   await frame.locator('#finish:enabled').waitFor();
   await s.getByText((phone===p1?'P1':'P2')+' · PLAY').waitFor();
+  await admin.locator('#autoDemo[aria-pressed=false]:disabled').waitFor();
+  assert.equal(await s.getByText('AUTO 演示').count(),0);
   await layout({fit:'outer',h:1080});
   assert.equal(await (phone===p1?p2:p1).locator('#game').getAttribute('src'),'about:blank');
+  // The standby lower thirds fade out while moving to the game's slots.
+  await screen.waitForFunction(()=>['track','dj'].every(id=>getComputedStyle(document.getElementById(id)).opacity==='0'));
   assert.equal((await pixel(870,470))[3],0,'OBS region must be transparent');
   if(id!=='klotski'){
    for(const pane of [frame,s])await pane.locator('#mascot img').evaluate(img=>img.decode());
@@ -202,6 +236,28 @@ async function run(){
   }
   await shot(phone,id+'-phone');await shot(screen,id+'-screen');
   assert.equal(await canvas(frame)===await canvas(s),true,id+' opening boards differ');
+  if(id==='blocks')assert.equal(
+   await frame.locator('#next').evaluate(el=>el.toDataURL())===await s.locator('#next').evaluate(el=>el.toDataURL()),
+   true,'NEXT previews differ');
+ }
+ // Sample the opaque interiors of the opening food, falling piece and stack.
+ // The transparent corners contain the grid and Snake's colored halos.
+ async function checkCandies(frame,expected){
+  const mismatch=await frame.locator('#board').evaluate(async(board,expected)=>{
+   const {cols}=await import('./engine.js');
+   const {matchPieces}=await import('../aniso_match/candy.js');
+   const unit=board.width/cols, inset=unit/8, side=unit-2*inset;
+   const tiles=await matchPieces(unit,{goldStar:true});
+   const actual=board.getContext('2d');
+   for(const [x,y,color] of expected){
+    const ref=tiles[color].getContext('2d').getImageData(inset,inset,side,side).data;
+    const cell=actual.getImageData(x*unit+inset,y*unit+inset,side,side).data;
+    const mean=ref.reduce((sum,v,i)=>sum+Math.abs(v-cell[i]),0)/(side*side*3);
+    if(mean>4)return {x,y,color,mean};
+   }
+   return null;
+  },expected);
+  assert.deepEqual(mismatch,null,'unexpected character tile');
  }
  async function swipe(phone,frame,x,y,dx,dy){
   const r=await frame.locator('#board').boundingBox();
@@ -210,6 +266,7 @@ async function run(){
  }
  await startGame('snake','星糖贪吃蛇',p1,a);
  await screen.waitForFunction(()=>window.latest.snake?.length===7&&window.latest.ready);
+ await checkCandies(a,[[8,8,1],[3,3,3],[9,14,2]]);
  await swipe(p1,a,.3,.5,.2,0);
  await screen.waitForFunction(()=>window.latest.score>=10);
  await p1.reload();
@@ -225,6 +282,7 @@ async function run(){
 
  await startGame('blocks','星糖落块',p2,b);
  await screen.waitForFunction(()=>window.latest.grid?.length===112&&window.latest.ready);
+ await checkCandies(b,[[3,0,0],[4,0,2],[3,1,4],[0,12,1],[1,11,3],[7,13,5]]);
  await b.locator('#board').tap();
  await screen.waitForFunction(()=>window.latest.piece[0]==='51');
  await b.locator('#left').tap();
@@ -291,6 +349,7 @@ async function run(){
  await admin.locator('#preview').check();
  await admin.selectOption('#games','diag_arcade');
  await p1.getByText('脉冲联调',{exact:true}).waitFor();
+ assert(await admin.locator('#autoDemo').isHidden(),'old game must not advertise AUTO');
  await click(p1,'solo');
  await a.locator('#add').click();await s.getByText('10',{exact:true}).waitFor();
  assert.equal(await p2.locator('#game').getAttribute('src'),'about:blank');

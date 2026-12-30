@@ -50,7 +50,7 @@ func setup(t *testing.T, edit ...func(*config.Config)) *rig {
 	if err := os.MkdirAll(d, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for name, body := range map[string]string{"game.json": `{"id":"solo","name":"Solo","supported_modes":["1p"],"vdj_hooks":{"on_ko_cmd":"local ko"}}`, "screen.html": "screen", "play.html": "play"} {
+	for name, body := range map[string]string{"game.json": `{"id":"solo","name":"Solo","supports_auto":true,"supported_modes":["1p"],"vdj_hooks":{"on_ko_cmd":"local ko"}}`, "screen.html": "screen", "play.html": "play"} {
 		if err := os.WriteFile(filepath.Join(d, name), []byte(body), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -260,6 +260,62 @@ func TestOBSRefreshWaitsForDiscoveryAndIgnoresLegacyName(t *testing.T) {
 	disabled.OnOBS(obs.Status{Connected: true, BrowserRevision: 1})
 	quiet(t, disabled.controls.refresh)
 }
+func TestAutoDemoIsScreenOnlyStandby(t *testing.T) {
+	r := setup(t)
+	a := r.connect("admin")
+	on := data{"action": "auto_demo", "enabled": true}
+	// A legacy manifest is still playable but cannot enter AUTO.
+	a.send("admin_cmd", on)
+	a.wait("error")
+	a.solo()
+	a.send("admin_cmd", data{"action": "auto_demo", "game_id": "diag_arcade", "enabled": true})
+	a.wait("error")
+	a.send("admin_cmd", on)
+	a.wait("ack")
+	s := r.connect("screen")
+	if st := s.initial; !st.AutoDemo || st.Phase != Standby || st.Round != 0 || len(st.Active) != 0 || st.Started != 0 {
+		t.Fatal(st)
+	}
+	layout := obs.VjLayout{X: 600, W: 1320, H: 1080, Visible: true, Fit: "outer"}
+	s.send("vj_layout", layout)
+	if read(t, r.layouts) != layout {
+		t.Fatal("demo did not apply VJ slot")
+	}
+	p := r.connect("p2")
+	p.send("admin_cmd", data{"action": "auto_demo", "enabled": false})
+	p.send("game_event", data{"kind": "finish", "score": 999})
+	s.send("game_event", data{"kind": "finish", "score": 999})
+	quiet(t, r.scripts)
+	if st := r.connect("admin").initial; !st.AutoDemo || st.Outcome != nil || len(st.Records) != 0 {
+		t.Fatal(st)
+	}
+	a.cmd("auto_demo")
+	if read(t, r.layouts) != obs.Full() {
+		t.Fatal("stopping AUTO did not restore fullscreen")
+	}
+	a.send("admin_cmd", on)
+	a.wait("ack")
+	p.send("player_start_1p", data{})
+	if st := s.room(Playing); st.AutoDemo || st.Round != 1 || !slices.Equal(st.Active, []string{"p2"}) {
+		t.Fatal(st)
+	}
+	a.send("admin_cmd", on)
+	a.wait("error")
+	p.send("game_event", data{"kind": "finish", "score": 10})
+	if st := s.room(Result); st.AutoDemo || st.Records["solo"].Score != 10 {
+		t.Fatal(st)
+	}
+	a.send("admin_cmd", on)
+	a.wait("error")
+	a.cmd("standby")
+	a.send("admin_cmd", on)
+	a.wait("ack")
+	a.cmd("standby")
+	if st := r.connect("screen").initial; st.AutoDemo || st.Phase != Standby || st.Round != 1 {
+		t.Fatal(st)
+	}
+}
+
 func TestPureSoloIgnoresOtherPhoneAndPersistsRecord(t *testing.T) {
 	r := setup(t, func(c *config.Config) { c.Room.OfflineMS = 400; c.Room.ResultMS = 400 })
 	a := r.connect("admin")

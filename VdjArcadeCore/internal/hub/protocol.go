@@ -41,6 +41,7 @@ type Outcome struct {
 }
 type RoomState struct {
 	Phase       string          `json:"phase"`
+	AutoDemo    bool            `json:"auto_demo,omitempty"`
 	GameID      string          `json:"game_id"`
 	Game        games.Game      `json:"game"`
 	Mode        string          `json:"mode"`

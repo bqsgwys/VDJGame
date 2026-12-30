@@ -1,10 +1,13 @@
 import { mount } from '../aniso_match/arcade.js'
-import { pieces } from '../aniso_match/candy.js'
+import { matchPieces } from '../aniso_match/candy.js'
 import { field, sparkles } from '../aniso_match/field.js'
 import * as engine from './engine.js'
 
 const { cols, rows, golden } = engine
 const background = field(cols, rows)
+const pieces = await matchPieces(64, { goldStar: true })
+const foodColors = [1, 3, 2, 5, 4]
+const glows = ['#ffd526ab', '#ff579d91', '#25dfff95', '#bd5dff9c', '#36ffbb99', '#ff87bc93']
 const point = i => [i % cols + .5, Math.floor(i / cols) + .5]
 
 function paint(g, s, old, p) {
@@ -12,8 +15,8 @@ function paint(g, s, old, p) {
   for (const [i, pos] of s.food.entries()) {
     const [x, y] = point(pos)
     const halo = g.createRadialGradient(x, y, .3, x, y, 1.34)
-    const color = golden(s) ? 0 : [1, 3, 2, 5][(s.eaten + i) % 4]
-    halo.addColorStop(0, ['#ffd526ab', '#ff579d91', '#25dfff95', '#bd5dff9c', '', '#ff87bc93'][color])
+    const color = golden(s) ? 0 : foodColors[(s.eaten + i) % foodColors.length]
+    halo.addColorStop(0, glows[color])
     halo.addColorStop(1, '#10295e00')
     g.fillStyle = halo
     g.fillRect(x - 1.4, y - 1.4, 2.8, 2.8)

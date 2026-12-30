@@ -20,7 +20,7 @@ export function candyBase(i, size = 80) {
   return image
 }
 
-// Snake and Blocks keep the original symbols, including the gold star.
+// Keep a symbol for each color in case its artwork fails to load.
 function symbolTile(i, size) {
   const image = candyBase(i, size)
   const symbol = icons[i]
@@ -36,8 +36,6 @@ function symbolTile(i, size) {
 }
 export const pieces = icons.map((_, i) => symbolTile(i, 80))
 
-// Fetch only for Match. A failed image keeps the original symbols for its
-// colors without removing the other characters or changing any game rules.
 async function loadArt(name) {
   const image = new Image()
   image.crossOrigin = 'anonymous'
@@ -50,7 +48,28 @@ async function loadArt(name) {
   }
 }
 
-export async function matchPieces(size = 80) {
+// A yellow tile is a bonus in Snake and Blocks, but ordinary in Match.
+// Bake the marker into the tile so the NEXT preview shows it too.
+function drawGoldStar(g) {
+  g.beginPath()
+  for (let i = 0; i < 10; i++) {
+    const angle = i * Math.PI / 5
+    const r = i % 2 ? 8.5 : 18
+    g.lineTo(60 + Math.sin(angle) * r, 60 - Math.cos(angle) * r)
+  }
+  g.closePath()
+  g.lineJoin = 'round'
+  g.strokeStyle = 'white'
+  g.lineWidth = 7
+  g.stroke()
+  g.strokeStyle = '#932e08'
+  g.lineWidth = 4
+  g.stroke()
+  g.fillStyle = '#fff32c'
+  g.fill()
+}
+
+export async function matchPieces(size = 80, { goldStar = false } = {}) {
   const [sheet, kita, octopus] = await Promise.all(['characters', 'kita', 'octopus'].map(loadArt))
   // Color order is shared with the engine and the special candy backgrounds.
   return [
@@ -69,6 +88,7 @@ export async function matchPieces(size = 80) {
     const k = 64 / Math.max(w, h)
     g.imageSmoothingQuality = 'high'
     g.drawImage(image, x, y, w, h, 40 - w * k / 2, 40 - h * k / 2, w * k, h * k)
+    if (goldStar && color === 0) drawGoldStar(g)
     return tile
   })
 }

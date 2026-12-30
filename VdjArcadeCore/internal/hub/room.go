@@ -24,6 +24,7 @@ func (h *Hub) standby() {
 	h.room.GameID = g.ID
 	h.room.Game = g
 	h.room.Phase = Standby
+	h.room.AutoDemo = false
 	h.room.Mode = ""
 	h.room.Seed = 0
 	h.room.Started = 0
@@ -66,6 +67,7 @@ func (h *Hub) start(p *peer, mode, slot string) {
 	h.room.Active = players
 	h.room.Mode = mode
 	h.room.Phase = Playing
+	h.room.AutoDemo = false
 	h.room.Seed = rand.Uint32()
 	h.room.Started = now.UnixMilli()
 	h.room.Seq = 0
@@ -226,6 +228,24 @@ func (h *Hub) admin(p *peer, c command) {
 		h.start(p, c.Mode, c.Player)
 	case "standby":
 		h.standby()
+	case "auto_demo":
+		// An idle screen may demonstrate a game without creating a round,
+		// claiming a phone or changing the players' ready flags.
+		if h.room.Phase != Standby || (c.GameID != "" && c.GameID != h.room.GameID) {
+			h.fail(p, "请在当前游戏待机时操作 AUTO")
+			return
+		}
+		if c.Enabled && !h.room.Game.SupportsAuto {
+			h.fail(p, "当前游戏不支持 AUTO 演示")
+			return
+		}
+		if h.room.AutoDemo != c.Enabled {
+			h.room.AutoDemo = c.Enabled
+			if !c.Enabled {
+				h.apply(obs.Full())
+			}
+			h.broadcastRoom()
+		}
 	case "clear_records":
 		if err := store.Save(h.recordsFile, store.Records{}); err != nil {
 			h.fail(p, "无法保存纪录")

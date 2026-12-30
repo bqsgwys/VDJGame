@@ -40,6 +40,8 @@ git rev-parse HEAD
 
 已有互动版可下载 [星糖游戏热更新包](releases/ANISO-Games.zip)，包含星糖连消、贪吃蛇、落块和华容道。将包内的 `custom` 目录合并到游戏服务程序旁，保留全部四个 `aniso_*` 子目录，回到待机后在控台点「热重载外部游戏」。[操作和计分说明](VdjArcadeCore/README.md#星糖系列)
 
+待机时可在 `/admin` →「局势控制」点「AUTO 开启大屏演示」。真人开局自动接管。旧服务仅更新游戏包仍可手动游玩。使用 AUTO 请升级 Windows 互动版或 [Mac 游戏服务](releases/VdjArcadeCore-macOS-arm64.tar.gz) 和四款游戏，刷新控台与大屏。
+
 此包将 Go 游戏服务装入同一个 `backend\` 目录，取代 Python 验证后端。退出 VirtualDJ 后运行 `install.bat` 即可升级。默认使用 TCP 8080，打开 [手机控台](http://127.0.0.1:8080/admin) 或 [OBS 大屏](http://127.0.0.1:8080/screen)。两台玩家手机使用主机局域网地址的 `/play/p1` 和 `/play/p2`。默认监听全部网卡，口令为空，请仅在可信网络使用。防火墙脚本需手动运行。
 
 从源码构建整合包可执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\pack_release.ps1 -Arcade`。此命令需要 Go 1.22+ 和下述插件构建工具，输出 `dist\VdjGameBridge_Arcade.zip`。原验证版保留在独立目录。

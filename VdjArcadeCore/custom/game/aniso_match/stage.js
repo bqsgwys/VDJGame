@@ -88,27 +88,29 @@ export function broadcast({name, code, subtitle, guide}, createView, demo) {
       $('#party').textContent = end ? 60 - Number(time.slice(-2)) : dt.slice(0, 4) + ' 新年快乐！'
   }
 
-  // A top-level visit has no room, record or score submission. Never infer
-  // demo mode from missing snapshots: the player's phone might be reconnecting.
-  sdk.onStart(({ activePlayers, seed }) => {
+  // Embedded demos require an explicit standby command. A silent phone
+  // may be reconnecting and must never cause a live board to autoplay.
+  sdk.onStart(({ activePlayers, seed, autoDemo }) => {
     slot = activePlayers[0]
     clock()
     clockTimer = setInterval(clock, 500)
-    if (window === window.parent) {
-      document.body.classList.add('demo')
+    const standalone = window === window.parent
+    if (standalone || (autoDemo && sdk.getContext().phase === 'STANDBY')) {
+      // The on-air demo keeps the transparent VJ slot and live metadata.
+      if (standalone) document.body.classList.add('demo')
       $('#player').textContent = 'AUTO 演示'
       cancelDemo = demo(seed, view)
     } else $('#player').textContent = slot.toUpperCase() + ' · PLAY'
   })
   sdk.onPlayerSnapshot((player, state) => {
-    if (!ended && player === slot) view.display(state)
+    if (!ended && !cancelDemo && player === slot) view.display(state)
   })
   function stop() {
     ended = true
     clearInterval(clockTimer)
     cancelDemo?.()
     view.stop()
-    $('#player').textContent = slot.toUpperCase() + ' · FINISH'
+    if (slot) $('#player').textContent = slot.toUpperCase() + ' · FINISH'
   }
   sdk.onEnd(stop)
   sdk.onReset(stop)

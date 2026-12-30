@@ -69,6 +69,10 @@ Go 单文件互动游戏服务，可在 Linux、macOS 和 Windows 上开发。Vi
 
 在控台选择游戏，从 P1 或 P2 点「单人开始」。另一台手机只观战。大屏左侧显示比赛、曲目、DJ 和北京时间，右侧保留透明 VJ 区。单独打开 `/custom/game/<id>/screen.html` 可看自动演示，演示不会向房间提交分数。
 
+**大屏 AUTO**　在 `/admin` 的「局势控制」中，待机时选好游戏，点「AUTO 开启大屏演示」。四款星糖游戏均可直接在正式 `/screen` 上演示，保留现场歌牌、公告和透明 VJ 区。演示不占手机、不计入今夜纪录。再次点击可停止。真人开局会立即接管，切换游戏、强制待机、待机热重载或服务重启也会退出演示。
+
+**版本兼容**　只更新四个游戏目录，旧服务仍可手动开局。要使用控台 AUTO，需同时更新游戏和服务程序，并刷新控台与大屏。新服务加载旧游戏时会隐藏 AUTO 按钮。连消、贪吃蛇和落块共用六色角色糖，贪吃蛇和落块的黄色糖右下角有金星标记。
+
 | 游戏 | 手机操作 | 结算 |
 | --- | --- | --- |
 | 星糖连消 `aniso_match` | 滑动换糖，双击特殊糖引爆 | 点「结束结算」后等本次连锁结束 |
@@ -116,6 +120,7 @@ backend/
 
 - `id` 必须与一级目录名相同，只能使用小写 ASCII 字母、数字、下划线、短横线。`name` 不可空。有效的外部同 ID 游戏优先于内置版本，移出目录并重载即可回退。
 - `supported_modes` 缺失或为空时默认 `["1p"]`。双模式写 `["1p","2p"]`，也可仅写 `["2p"]`。`preferred_orientation` 可选 `portrait`、`landscape`、`any`，仅为元数据，游戏页自行适配横竖屏。
+- 支持独立演示的大屏页可在清单声明 `"supports_auto": true`，默认关闭。收到 `onStart` 的 `autoDemo === true` 时，房间仍为 `STANDBY`，`activePlayers` 为空。此时只在大屏模拟，保留透明 VJ 槽，`onReset` 时停止计时器。正常对局没有此标志，不能因手机暂时没有快照而自动演示。
 - 页面文件默认 `screen.html` 和 `play.html`，可改用游戏目录内其他相对路径。请用正斜杠，勿放入绝对路径、隐藏文件、符号链接或目录联接。清单使用 UTF-8 JSON，最大 64 KiB。损坏包跳过并进入 `warnings`。
 - 在控台点“热重载外部游戏”。`GET /api/games` 返回 `games` 和 `warnings`。每个项目有 `source`、`base_url`、`screen_url`、`play_url`、`revision`。外部资源在 `/custom/game/<id>/`，内置资源在 `/builtin/game/<id>/`，文件返回 `Cache-Control: no-store`。游戏页 URL 带最新修改时间生成的 `?v=`。进行中的 iframe 保持原局，下一局采用新目录。升级期间不要直接移除正在使用的资源。
 - 壳子覆盖遵循 `custom/web/admin/index.html`、`custom/web/shared/...`、`custom/web/games/diag_arcade/...` 等相同路径。壳子与场控具有同源权限，只能安装可信文件。外部包也能声明 VDJScript，部署前请审阅。
@@ -234,7 +239,7 @@ sdk.ready()
 | 服务端 → 各端 | `room_state`、`show_state`、`vdj_track`、`obs_status`、`games_reloaded`、`vj_layout` |
 | 大屏 → 服务端 | `vj_layout`，含 `x, y, w, h, fit, blur, dim, visible` |
 | 手机 → 服务端 | `player_start_1p`、`player_ready`、`snapshot`、`game_event`。事件 `kind` 可为 `attack`、`claim_seq`、`finish` |
-| 场控 → 服务端 | `admin_cmd` 的 `data.action` 为 `select_game`、`start_1p`、`start_2p`、`standby`、`reload_games`、`clear_records`、`update_show`、`debug_vj_preview`、`mock_vdj`、`send_vdj`、`refresh_obs_screen` |
+| 场控 → 服务端 | `admin_cmd` 的 `data.action` 为 `select_game`、`start_1p`、`start_2p`、`standby`、`auto_demo`（待机时发送当前 `game_id` 和布尔值 `enabled`）、`reload_games`、`clear_records`、`update_show`、`debug_vj_preview`、`mock_vdj`、`send_vdj`、`refresh_obs_screen` |
 | 各端 → 服务端 | `heartbeat`，周期由 `room_state.heartbeat_ms` 给出 |
 
 ## 跨平台构建
