@@ -15,6 +15,7 @@ udp_push_host=127.0.0.1
 udp_push_port=19527
 enable_reverse_cmd=1
 udp_cmd_port=19528
+spout_autostart=0
 
 [logging]
 enabled=1

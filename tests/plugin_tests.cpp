@@ -2,6 +2,7 @@
 #include "Test.h"
 #include "core/Config.h"
 #include "plugin/SettingsIds.h"
+#include "plugin/MasterSender.h"
 #include "core/Protocol.h"
 #include "core/UdpTransport.h"
 
@@ -17,16 +18,23 @@ public:
     std::atomic<int> queries{0};
     std::atomic<bool> playing{true};
     std::atomic<bool> invalid{false};
+    std::atomic<bool> effect{false};
+    std::atomic<int> effectQueries{0}, activations{0};
+    const MasterSender* sender = nullptr;
     std::mutex mutex;
     std::string command;
 
     HRESULT SendCommand(const char* cmd) override {
         std::lock_guard lock(mutex);
         command = cmd;
+        if (sender && command == sender->enable) ++activations;
         return S_OK;
     }
     HRESULT GetInfo(const char* cmd, double* result) override {
-        if (std::strcmp(cmd, "deck 2 play") == 0) *result = playing ? 1 : 0;
+        if (sender && std::strcmp(cmd, sender->query) == 0) {
+            ++effectQueries;
+            *result = effect ? 1 : 0;
+        } else if (std::strcmp(cmd, "deck 2 play") == 0) *result = playing ? 1 : 0;
         else if (std::strcmp(cmd, "deck 2 get_position") == 0) *result = 0.342;
         else { invalid = true; return E_INVALIDARG; }
         return S_OK;
@@ -138,6 +146,53 @@ void testDll(const fs::path& source) {
     CHECK(push.receive(1000) == shutdownPacket);
 }
 
+void testSender(const fs::path& source) {
+    TempDir dir;
+    const auto folder = dir.path / "AutoStart";
+    fs::create_directory(folder);
+    fs::create_directory(dir.path / "VideoEffect");
+    const auto dll = folder / "VdjGameBridge.dll";
+    fs::copy_file(source, dll);
+    Config config;
+    config.backend.enabled = config.bridge.reverse = config.logging.enabled = false;
+    config.bridge.deck = "2";
+    config.bridge.autoSpout = true;
+    config.bridge.pollIntervalMs = config.bridge.heartbeatMs = 60000;
+    UdpTransport push;
+    config.bridge.pushPort = push.port();
+    write(folder / "VdjGameBridge.ini", config.ini());
+    Module module(dll);
+    Host host;
+    host.sender = &spoutSender;
+    {
+        auto missing = module.create(host);
+        CHECK(push.receive(1500, 65507));
+        Sleep(1700);
+        CHECK(host.effectQueries == 0 && host.activations == 0);
+    }
+    write(dir.path / "VideoEffect" / "SpoutSender.dll", "fixture only");
+    auto plugin = module.create(host);
+    eventually([&]{ return host.activations == 1; });
+    host.effect = true;
+    eventually([&]{ return host.effectQueries >= 2; });
+    host.effect = false;
+    Sleep(1200);
+    CHECK(host.activations == 1 && !host.invalid);
+    plugin.reset();
+    CHECK(host.command == "deck master effect_active 'SpoutSender' on");
+
+    IVdjPlugin8 mock;
+    mock.cb = &host;
+    host.activations = 0;
+    auto sender = spoutSender;
+    for (int i=0; i<5; ++i) CHECK(sender.step(mock) == MasterSender::State::waiting);
+    CHECK(sender.step(mock) == MasterSender::State::unconfirmed);
+    CHECK(host.activations == 5 && host.command == "deck master effect_active 'SpoutSender' on");
+    host.effect = true;
+    sender = spoutSender;
+    CHECK(sender.step(mock) == MasterSender::State::active && host.activations == 5 && !host.invalid);
+}
+
 void testSettings(const fs::path& source, const fs::path& service) {
     TempDir dir;
     const auto dll = dir.path / L"VdjGameBridge.dll";
@@ -201,11 +256,13 @@ void testSettings(const fs::path& source, const fs::path& service) {
     click(IDC_RESET);
     const auto newPort = UdpTransport().port();
     SetDlgItemInt(ui.hWnd, IDC_PUSH, newPort, FALSE);
+    CheckDlgButton(ui.hWnd, IDC_SPOUT, BST_CHECKED);
     CheckDlgButton(ui.hWnd, IDC_ENABLE, BST_CHECKED);
     click(IDC_APPLY);
     waitComplete();
     CHECK(content(IDC_STATUS).find(L"已保存") != std::wstring::npos);
     CHECK(Config::read(dir.path).bridge.pushPort == newPort);
+    CHECK(Config::read(dir.path).bridge.autoSpout);
     eventually([&] { return !read(pidFile).empty(); });
     const auto firstPid = read(pidFile);
     const auto saved = read(ini);
@@ -336,7 +393,8 @@ int wmain(int argc, wchar_t** argv) try {
     if (argc == 4) {
         CHECK(std::wstring_view(argv[3]) == L"--arcade");
         testArcade(argv[1], argv[2]);
-    } else if (argc == 3) testSettings(argv[1], argv[2]);
+    } else if (argc == 3 && std::wstring_view(argv[2]) == L"--sender") testSender(argv[1]);
+    else if (argc == 3) testSettings(argv[1], argv[2]);
     else testDll(argv[1]);
     return 0;
 } catch (const std::exception& e) {

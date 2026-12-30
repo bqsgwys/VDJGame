@@ -73,6 +73,7 @@ void SettingsDialog::display(const Config& c) {
     check(IDC_HIDE, c.backend.hideWindow);
     check(IDC_AUTO, c.backend.autoRestart);
     check(IDC_REVERSE, c.bridge.reverse);
+    check(IDC_SPOUT, c.bridge.autoSpout);
     check(IDC_LOGGING, c.logging.enabled);
     SetDlgItemTextW(hwnd, IDC_EXE, c.backend.exePath.c_str());
     SetDlgItemTextW(hwnd, IDC_ARGS, c.backend.args.c_str());
@@ -107,7 +108,7 @@ void SettingsDialog::switchPage(bool arcade) {
     const auto hwnd = handle();
     for (auto child = GetWindow(hwnd, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
         const int id = GetDlgCtrlID(child);
-        if (id == -1 || id == 65535 || (id >= IDC_ENABLE && id <= IDC_LOGDIR))
+        if (id == -1 || id == 65535 || id == IDC_SPOUT || (id >= IDC_ENABLE && id <= IDC_LOGDIR))
             ShowWindow(child, arcade ? SW_HIDE : SW_SHOWNA);
     }
     arcade_ = arcade;
@@ -154,6 +155,7 @@ std::optional<Config> SettingsDialog::collect() {
     c.backend.hideWindow = checked(IDC_HIDE);
     c.backend.autoRestart = checked(IDC_AUTO);
     c.bridge.reverse = checked(IDC_REVERSE);
+    c.bridge.autoSpout = checked(IDC_SPOUT);
     c.logging.enabled = checked(IDC_LOGGING);
     const auto selected = SendDlgItemMessageW(hwnd, IDC_DECK, CB_GETCURSEL, 0, 0);
     c.bridge.deck = selected == 1 ? "1" : selected == 2 ? "2" : "master";

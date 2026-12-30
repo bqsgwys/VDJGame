@@ -69,6 +69,7 @@ bool assign(Config& c, const std::string& key, const std::string& value) {
     if (key == "bridge.udp_push_port") return number(s.pushPort, 1, 65535);
     if (key == "bridge.enable_reverse_cmd") return flag(s.reverse);
     if (key == "bridge.udp_cmd_port") return number(s.cmdPort, 1, 65535);
+    if (key == "bridge.spout_autostart") return flag(s.autoSpout);
     if (key == "logging.enabled") return flag(c.logging.enabled);
     if (key == "logging.log_dir") return path(c.logging.directory);
     return false;
@@ -146,6 +147,7 @@ std::string Config::ini() const {
         << "\r\nudp_push_port=" << bridge.pushPort
         << "\r\nenable_reverse_cmd=" << bridge.reverse
         << "\r\nudp_cmd_port=" << bridge.cmdPort
+        << "\r\nspout_autostart=" << bridge.autoSpout
         << "\r\n\r\n[logging]\r\nenabled=" << logging.enabled
         << "\r\nlog_dir=" << utf8(logging.directory.native()) << "\r\n";
     return out.str();

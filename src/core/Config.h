@@ -24,6 +24,7 @@ struct BridgeConfig {
     std::uint16_t pushPort = 19527;
     bool reverse = true;
     std::uint16_t cmdPort = 19528;
+    bool autoSpout = false;
 };
 
 struct LoggingConfig {

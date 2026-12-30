@@ -22,7 +22,7 @@ git rev-parse HEAD
 | 为演出电脑交叉编译 Go 服务 | Linux / macOS | `sh VdjArcadeCore/scripts/build.sh windows-amd64` | `VdjArcadeCore/dist/windows-amd64/game_server.exe` |
 | 仅构建 Windows 后端 | Windows x64 | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\VdjArcadeCore\scripts\build_windows.ps1` | `VdjArcadeCore\dist\game_server.exe` |
 | 从源码构建 DLL 与 Go 整合包 | Windows x64 + MSVC | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\pack_release.ps1 -Arcade` | `dist\VdjGameBridge_Arcade.zip` |
-| 直接在演出电脑安装 | Windows x64 | 解压 [已发布的互动版](releases/VdjGameBridge-Arcade-1.0.0-win-x64.zip)，退出 VirtualDJ，双击 `install.bat` | `Plugins64\AutoStart` |
+| 直接在演出电脑安装 | Windows x64 | 解压 [互动版](releases/VdjGameBridge-Arcade-Spout-win-x64.zip)，退出 VirtualDJ，双击 `install.bat`。需要主画面发送时使用 `install.bat -Spout` | `Plugins64\AutoStart` |
 
 `sh` 脚本在构建机执行 Go 测试与 `go vet`，然后编译目标程序，复制配置模板、外部游戏和适用的防火墙脚本。脚本支持 `linux-amd64`、`linux-arm64`、`darwin-amd64`、`darwin-arm64` 目标。`darwin-arm64` 适用于 Apple 芯片 Mac。运行交叉编译的程序需要对应系统和架构。[完整命令和本机预演步骤](VdjArcadeCore/README.md#跨平台构建) 包含无 VirtualDJ、无 OBS 的联调方法及浏览器测试依赖。
 
@@ -34,11 +34,28 @@ git rev-parse HEAD
 
 ## 互动游戏版
 
-[下载 VdjGameBridge 与 VdjArcadeCore 整合包](releases/VdjGameBridge-Arcade-1.0.0-win-x64.zip) · [首次部署、OBS 配置与双页游戏开发指南](VdjArcadeCore/README.md)
+[下载支持 Spout 的 Windows 互动版](releases/VdjGameBridge-Arcade-Spout-win-x64.zip) · [首次部署、OBS 配置与双页游戏开发指南](VdjArcadeCore/README.md) · [旧版 1.0.0](releases/VdjGameBridge-Arcade-1.0.0-win-x64.zip)
 
 此包将 Go 游戏服务装入同一个 `backend\` 目录，取代 Python 验证后端。退出 VirtualDJ 后运行 `install.bat` 即可升级。默认使用 TCP 8080，打开 [手机控台](http://127.0.0.1:8080/admin) 或 [OBS 大屏](http://127.0.0.1:8080/screen)。两台玩家手机使用主机局域网地址的 `/play/p1` 和 `/play/p2`。默认监听全部网卡，口令为空，请仅在可信网络使用。防火墙脚本需手动运行。
 
 从源码构建整合包可执行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\pack_release.ps1 -Arcade`。此命令需要 Go 1.22+ 和下述插件构建工具，输出 `dist\VdjGameBridge_Arcade.zip`。原验证版保留在独立目录。
+
+### 自动向 OBS 发送 VirtualDJ 主画面（Windows x64，可选）
+
+退出 VirtualDJ 后，在解压目录的 PowerShell 里执行以下命令。普通安装不会下载第三方插件。
+
+~~~powershell
+.\install.bat -Spout
+~~~
+
+安装器从 [leadedge/SpoutVDJ v2009](https://github.com/leadedge/SpoutVDJ/releases/tag/v2009) 获取上游原包，核对 ZIP 和 DLL 的 SHA-256，单独安装 `Plugins64\VideoEffect\SpoutSender.dll`。离线安装可运行 `.\install.bat -SpoutArchive "D:\SpoutVDJ_V2009.zip"`。已有不同版本时停止并恢复桥接文件。独立插件由 Lynn Jarvis / Leading Edge 提供，采用 [LGPL-3.0](https://github.com/leadedge/SpoutVDJ/blob/v2009/LICENSE)，[源代码](https://github.com/leadedge/SpoutVDJ/tree/v2009/SpoutSender64) 和二进制由上游分发。卸载桥接保留该插件。
+
+1. 启动 VirtualDJ。桥接设置里的“启动时启用主输出 SpoutSender”对应 INI 的 `[bridge]` 下的 `spout_autostart=1`。已有插件也可以直接勾选并保存。
+2. 在 OBS 中添加 **Spout2 Capture**，选择 **VDJSpoutSender64 master**。将这个来源命名为 `VDJ_Spout`，上方叠放 `Game_Screen` 浏览器源。其他名称需同步修改游戏服务设置。
+3. 桥接在会话启动约 1.5 秒后通过 SDK 查询主输出，只在需要时发送 `deck master effect_active 'SpoutSender' on`，最多尝试 5 次。确认启用后即停止检查，允许手动关闭。重新启动桥接会再次应用设置。此功能不依赖反向 UDP 指令，也不会打开全屏输出或启动 OBS。
+4. 若 OBS 找不到画面，先检查 VideoEffect 目录、主输出视频渲染和 OBS 的 Spout2 接收插件。日志 `bridge.log` 中的 `SpoutSender active on master` 表示 VirtualDJ 已确认效果启用。还需在 OBS 中检查实际画面。
+
+安装器回归测试可在仓库根目录执行 `.\tests\spout_install.ps1 -Package .\dist\VdjGameBridge_Arcade -Archive "D:\SpoutVDJ_V2009.zip"`。测试使用独立目录，需要先退出 VirtualDJ。
 
 ## Python 验证版现场安装
 

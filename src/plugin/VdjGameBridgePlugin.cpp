@@ -1,4 +1,5 @@
 #include "VdjGameBridgePlugin.h"
+#include "MasterSender.h"
 #include "SettingsDialog.h"
 #include "core/Config.h"
 #include "core/JsonEscape.h"
@@ -41,6 +42,14 @@ public:
             PushSchedule schedule(milliseconds{cfg.heartbeatMs});
             auto nextQuery = steady_clock::now();
             auto nextHeartbeat = nextQuery;
+            auto sender = spoutSender;
+            auto nextSender = steady_clock::time_point::max();
+            if (cfg.autoSpout) {
+                std::error_code ec;
+                if (fs::is_regular_file(moduleDirectory().parent_path() / L"VideoEffect" / L"SpoutSender.dll", ec))
+                    nextSender = nextQuery + 1500ms;
+                else ctx_.log.log("SpoutSender not installed in Plugins64/VideoEffect");
+            }
             std::optional<TrackState> state;
             bool warned = false;
             while (!ctx_.stop.requested()) {
@@ -60,7 +69,23 @@ public:
                 if (!ok && !warned)
                     ctx_.log.log(state ? "State UDP send failed" : "VDJ query failed or invalid batch");
                 warned = !ok;
-                const auto due = state ? (std::min)(nextQuery, nextHeartbeat) : nextQuery;
+                if (now >= nextSender) {
+                    MasterSender::State result;
+                    {
+                        std::lock_guard lock(ctx_.callbacks);
+                        if (ctx_.stop.requested()) break;
+                        result = sender.step(ctx_.host);
+                    }
+                    if (result == MasterSender::State::waiting) {
+                        nextSender = steady_clock::now() + 1s;
+                    } else {
+                        ctx_.log.log(result == MasterSender::State::active
+                            ? "SpoutSender active on master"
+                            : "SpoutSender activation unconfirmed after 5 attempts");
+                        nextSender = steady_clock::time_point::max();
+                    }
+                }
+                const auto due = (std::min)(nextSender, state ? (std::min)(nextQuery, nextHeartbeat) : nextQuery);
                 const auto wait = ceil<milliseconds>(due - steady_clock::now()).count();
                 if (wait > 0 && ctx_.stop.wait(static_cast<DWORD>(wait))) break;
             }

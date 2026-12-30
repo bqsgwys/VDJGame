@@ -23,7 +23,8 @@ BEGIN
     EDITTEXT        IDC_WORKDIR, 79, 101, 310, 16, ES_AUTOHSCROLL
     LTEXT           "退出等待", -1, 21, 124, 55, 12
     EDITTEXT        IDC_GRACE, 79, 121, 50, 16, ES_NUMBER | ES_AUTOHSCROLL
-    LTEXT           "毫秒     路径可相对于插件目录填写，无需引号", -1, 136, 124, 250, 12
+    LTEXT           "毫秒", -1, 136, 124, 35, 12
+    AUTOCHECKBOX    "启动时启用主输出 SpoutSender", IDC_SPOUT, 194, 123, 195, 13
 
     GROUPBOX        "播放状态与反向控制   ·   仅本机 127.0.0.1", -1, 10, 153, 392, 65
     LTEXT           "目标碟机", -1, 21, 171, 55, 12

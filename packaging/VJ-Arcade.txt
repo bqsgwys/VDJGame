@@ -1,5 +1,11 @@
 VdjGameBridge + VdjArcadeCore   |   Windows x64
 
+主画面发送可选项：退出 VirtualDJ 后在本目录用 PowerShell 运行 .\install.bat -Spout
+这会从 https://github.com/leadedge/SpoutVDJ/releases/tag/v2009 下载并校验 SpoutSender 2.06。
+上游 Lynn Jarvis / Leading Edge，LGPL-3.0，源码和许可证见 https://github.com/leadedge/SpoutVDJ/tree/v2009
+不随包分发第三方 DLL。卸载桥接时会保留 VideoEffect 中的独立插件。
+桥接齿轮可关闭自启。OBS 的 Spout2 Capture 选 VDJSpoutSender64 master。
+
 完整解压，退出 VirtualDJ，双击 install.bat，再启动 VirtualDJ。
 在本机打开 http://127.0.0.1:8080/admin 可切换游戏和发布演出信息。
 手机访问时将 127.0.0.1 换成电脑的热点地址。两台手机分别打开 /play/p1 和 /play/p2。

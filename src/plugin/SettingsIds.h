@@ -21,6 +21,7 @@
 #define IDC_RESET        120
 #define IDC_TITLE        121
 #define IDC_ARCADE       122
+#define IDC_SPOUT        123
 #define IDD_ARCADE       200
 #define IDC_ARCADE_PANEL 201
 #define IDC_HTTP_LISTEN  202

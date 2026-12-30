@@ -1,7 +1,9 @@
 ﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Install', 'Uninstall', 'Locate')][string]$Action,
-    [string]$HomeFolder
+    [string]$HomeFolder,
+    [switch]$Spout,
+    [string]$SpoutArchive
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -74,8 +76,46 @@ function Get-TargetFile([string]$relative) {
     return $file
 }
 
+function Install-SpoutSender([string]$stage) {
+    # Independent LGPL-3.0 plugin, fetched directly from the publisher on opt-in.
+    # Never replace or claim ownership of another application's video effect.
+    $directory = Join-Path (Split-Path -Parent $target) 'VideoEffect'
+    $output = Join-Path $directory 'SpoutSender.dll'
+    $digest = '142EB98993D30B5B084C22C99288A6DEFD61EC67844132314547F6F0D76D1B39'
+    foreach ($path in $directory, $output) {
+        if ((Test-Path -LiteralPath $path) -and
+            ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Refusing a link at $path"
+        }
+    }
+    if (Test-Path -LiteralPath $output) {
+        if ((Get-BridgeFileDigest $output) -ne $digest) { throw "Keeping a different SpoutSender at $output. Check its version first." }
+        return
+    }
+    if ($SpoutArchive) {
+        $zip = (Resolve-Path -LiteralPath $SpoutArchive).ProviderPath
+    } else {
+        $zip = Join-Path $stage 'SpoutVDJ_V2009.zip'
+        Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -OutFile $zip -Uri 'https://github.com/leadedge/SpoutVDJ/releases/download/v2009/SpoutVDJ_V2009.zip'
+    }
+    if ((Get-BridgeFileDigest $zip) -ne 'EF8A41DE53D946DF45FF626DD22821FB8C962220C507791136FB049B65498FAA') {
+        throw 'Unexpected SpoutVDJ v2009 archive'
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+    $file = Join-Path $stage 'SpoutSender.dll'
+    try {
+        $entry = $archive.GetEntry('SpoutVDJ_V2009/SpoutSender.dll')
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $file)
+    } finally { $archive.Dispose() }
+    if ((Get-BridgeFileDigest $file) -ne $digest) { throw 'Unexpected SpoutSender binary' }
+    $null = [IO.Directory]::CreateDirectory($directory)
+    [IO.File]::Move($file, $output)
+}
+
 function Install-Bridge {
     Assert-Closed
+    if (($Spout -or $SpoutArchive) -and $Action -ne 'Install') { throw 'Spout is an install option only.' }
     $old = @{}
     if (Test-Path -LiteralPath $manifest -PathType Leaf) {
         $record = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -166,11 +206,36 @@ function Install-Bridge {
             $created += $manifest
             @{ version = 1; files = @($files) } | ConvertTo-Json -Depth 4 |
                 Set-Content -LiteralPath $manifest -Encoding UTF8
+            if ($Spout -or $SpoutArchive) {
+                $iniPath = Get-TargetFile $ini
+                $before = [IO.File]::ReadAllText($iniPath, [Text.UTF8Encoding]::new($false, $true))
+                if ($before -notmatch '(?im)^\s*\[bridge\]\s*$') { throw 'Missing [bridge] section' }
+                $after = $before -replace '(?im)^[ \t]*spout_autostart[ \t]*=[^\r\n]*', 'spout_autostart=1'
+                if ($after -notmatch '(?im)^spout_autostart=1\r?$') {
+                    $after = $before -replace '(?im)^([ \t]*\[bridge\][ \t]*)', ('$1' + [Environment]::NewLine + 'spout_autostart=1')
+                }
+                if ($after -cne $before) {
+                    $next = Join-Path $backup 'spout.ini'
+                    [IO.File]::WriteAllText($next, $after, [Text.UTF8Encoding]::new($false))
+                    if ($ini -in $preserve) {
+                        [IO.File]::Replace($next, $iniPath, (Join-Path $backup $ini))
+                        $moved += $ini
+                        $created += $iniPath
+                    } else {
+                        [IO.File]::Replace($next, $iniPath, (Join-Path $backup 'template.ini'))
+                    }
+                }
+                Install-SpoutSender $backup
+            }
         }
     } catch {
         foreach ($file in $created) { [IO.File]::Delete($file) }
         foreach ($name in $moved) {
             [IO.File]::Move((Join-Path $backup $name), (Join-Path $target $name))
+        }
+        if ([IO.Path]::GetDirectoryName($backup) -eq $target -and
+            [IO.Path]::GetFileName($backup) -match '^\.VdjGameBridge-[a-f0-9]{32}$') {
+            Remove-Item -LiteralPath $backup -Recurse -Force
         }
         throw
     }

@@ -20,6 +20,7 @@ void config() {
     CHECK(defaults.logging.directory.is_absolute());
     CHECK(defaults.bridge.pushPort == 19527 && defaults.bridge.cmdPort == 19528);
     CHECK(defaults.bridge.deck == "master" && defaults.bridge.reverse);
+    CHECK(!defaults.bridge.autoSpout);
     CHECK(wide(utf8(dir.path.native())) == dir.path.native());
 
     write(ini, "\xef\xbb\xbf; UTF-8\r\n[BACKEND]\r\n enabled = 0 \r\n"
@@ -42,11 +43,14 @@ void config() {
     auto edited = Config::read(dir.path);
     CHECK(edited.set("backend.args", "--title=\"本机 🐰\""));
     CHECK(edited.set("bridge.deck_target", "1"));
+    CHECK(edited.set("bridge.spout_autostart", "1"));
+    CHECK(!edited.set("bridge.spout_autostart", "2"));
     CHECK(!edited.set("backend.args", "bad\n[logging]"));
     CHECK(!edited.set("bridge.udp_cmd_port", "123abc"));
     {
         IniUpdate update(dir.path, edited);
         CHECK(Config::read(dir.path).ini() == edited.ini());
+        CHECK(Config::read(dir.path).bridge.autoSpout);
         CHECK(Config::read(dir.path).backend.exePath == L"后端 目录\\游戏.exe");
     }
     CHECK(read(ini) == unchanged);
