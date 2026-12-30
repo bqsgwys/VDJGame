@@ -199,7 +199,7 @@ async function run(){
  await shot(demo,'match-demo');await demo.close();
  // All three ANISO games share the on-air strip. The screen must never play
  // its offline demo in a live room, even while waiting for the first input.
- async function startGame(id,title,phone,frame){
+ async function startGame(id,title,phone,frame,sp=false){
   await admin.selectOption('#games','aniso_'+id);
   await phone.getByText(title,{exact:true}).waitFor();
   assert(await admin.locator('#start2').isDisabled());
@@ -215,7 +215,7 @@ async function run(){
   // The standby lower thirds fade out while moving to the game's slots.
   await screen.waitForFunction(()=>['track','dj'].every(id=>getComputedStyle(document.getElementById(id)).opacity==='0'));
   assert.equal((await pixel(870,470))[3],0,'OBS region must be transparent');
-  if(id!=='klotski'){
+  if(!sp&&id!=='klotski'){
    for(const pane of [frame,s])await pane.locator('#mascot img').evaluate(img=>img.decode());
   }
   for(const [width,height] of [[320,568],[844,390],[390,844]]){
@@ -232,9 +232,11 @@ async function run(){
     const r=b.getBoundingClientRect();
     return r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight;
    }).map(b=>b.id));
+   if(sp&&width!==390)await shot(phone,id+'-'+width);
    assert.deepEqual(clipped,[],id+' clipped on '+width+' × '+height);
   }
   await shot(phone,id+'-phone');await shot(screen,id+'-screen');
+  if(sp)return;
   assert.equal(await canvas(frame)===await canvas(s),true,id+' opening boards differ');
   if(id==='blocks')assert.equal(
    await frame.locator('#next').evaluate(el=>el.toDataURL())===await s.locator('#next').evaluate(el=>el.toDataURL()),
@@ -345,6 +347,31 @@ async function run(){
   await preview.getByText('AUTO 演示').waitFor();
   await preview.waitForFunction(id=>Number(document.getElementById(id==='klotski'?'combo':'score').textContent)>0,id);
   await shot(preview,id+'-demo');await preview.close();
+ }
+ for(const [id,title,button,field] of [
+   ['tide','潮汐战线','KeyC','t'],['edge','夜港突围','Space','clock'],['orbit','星轨速递','KeyD','beat']
+ ]){
+  const [phone,frame]=id==='edge'?[p2,b]:[p1,a];
+  await startGame(id,title,phone,frame,true);
+  await screen.waitForFunction(id=>window.latest?.game==='aniso_'+id&&window.latest.ready,id);
+  await frame.locator('#'+button).tap();
+  await screen.waitForFunction(k=>!window.latest.ready&&window.latest[k]>.2,field);
+  if(id==='tide')assert(await screen.evaluate(()=>window.latest.filtered));
+  if(id==='orbit')assert.equal(await screen.evaluate(()=>window.latest.bpm),155);
+  await phone.keyboard.down('KeyJ');await delay(650);await phone.keyboard.up('KeyJ');
+  await shot(screen,id+'-live');
+  await frame.locator('#pause').tap();
+  await screen.waitForFunction(()=>window.latest.paused);
+  const before=await screen.evaluate(k=>window.latest[k],field);
+  await phone.reload();
+  await frame.getByText('继续',{exact:true}).waitFor();
+  await s.getByText('已暂停',{exact:true}).waitFor();
+  assert.equal(await screen.evaluate(k=>window.latest[k],field),before);
+  await frame.locator('#pause').tap();
+  await screen.waitForFunction(([k,n])=>window.latest[k]>n,[field,before]);
+  await frame.locator('#finish').tap();await screen.waitForSelector('#result');
+  assert.equal(await screen.locator('#result strong').innerText(),(await screen.evaluate(()=>window.latest.score))+' 分');
+  await click(admin,'standby');
  }
  await admin.locator('#preview').check();
  await admin.selectOption('#games','diag_arcade');

@@ -1,0 +1,13 @@
+{
+  "id": "aniso_edge",
+  "name": "夜港突围",
+  "version": "1.0.0",
+  "supports_auto": true,
+  "description": "左右移动，双跳追击。按住轻斩连击，按住下再重斩可挑飞。",
+  "supported_modes": [
+    "1p"
+  ],
+  "preferred_orientation": "landscape",
+  "screen_page": "screen.html",
+  "play_page": "play.html"
+}

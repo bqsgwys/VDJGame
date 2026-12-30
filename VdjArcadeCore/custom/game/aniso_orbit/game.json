@@ -1,0 +1,13 @@
+{
+  "id": "aniso_orbit",
+  "name": "星轨速递",
+  "version": "1.0.0",
+  "supports_auto": true,
+  "description": "音符到圈时按上轨 D 或下轨 J，长尾按住，双轨齐按。T 对拍。",
+  "supported_modes": [
+    "1p"
+  ],
+  "preferred_orientation": "landscape",
+  "screen_page": "screen.html",
+  "play_page": "play.html"
+}

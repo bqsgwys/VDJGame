@@ -2,7 +2,7 @@
 
 ## Windows x64 分发包
 
-- [VdjGameBridge-1.0.0-win-x64.zip](../releases/VdjGameBridge-1.0.0-win-x64.zip)
+- [VdjGameBridge-1.0.0-win-x64.zip](https://github.com/bqsgwys/VDJGame/releases/download/arcade-01c8cd42d777/VdjGameBridge-1.0.0-win-x64.zip)
 - SHA-256 为 `95C78C0430652FC63FD3B8031CD5AC5F61A9733870150BFE314F625FB2649826`。
 - 解压得到 DLL、INI、安装与卸载两个批处理、部署脚本、现场说明、验证用 `backend\game_server.exe`。逐文件比对通过。
 - Release 使用 `/MT`。`dumpbin` 确认机器类型为 `8664 (x64)`，导出 `DllGetClassObject`，动态依赖为 `KERNEL32.dll`、`USER32.dll`、`WS2_32.dll`。

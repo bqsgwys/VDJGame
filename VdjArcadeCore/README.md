@@ -6,7 +6,7 @@ Go 单文件互动游戏服务，可在 Linux、macOS 和 Windows 上开发。Vi
 
 ## 首次部署
 
-1. 完整解压 [Windows 整合包](../releases/VdjGameBridge-Arcade-Spout-win-x64.zip)，退出 VirtualDJ，双击 `install.bat`。若使用自定义目录，可运行 `install.bat -HomeFolder "D:\VirtualDJ"`。指定包含 `Plugins64` 的数据目录。程序本体可以位于 `D:\Program Files\VirtualDJ`。安装目录下的 `Plugins64\AutoStart\backend` 是下文的服务目录。
+1. 完整解压 [Windows 整合包](https://github.com/bqsgwys/VDJGame/releases/latest/download/VdjGameBridge-Arcade-Spout-win-x64.zip)，退出 VirtualDJ，双击 `install.bat`。若使用自定义目录，可运行 `install.bat -HomeFolder "D:\VirtualDJ"`。指定包含 `Plugins64` 的数据目录。程序本体可以位于 `D:\Program Files\VirtualDJ`。安装目录下的 `Plugins64\AutoStart\backend` 是下文的服务目录。
 2. 检查已安装的 `backend\config.json`。默认 `http.listen` 是 `0.0.0.0:8080`，`admin_pin`、`p1_key`、`p2_key` 都为空。**请只使用可信的专用热点。** 能连到该端口的人默认可以接管玩家、改演出信息或发送 VDJScript。建议为三个角色分别设置访问码。页面会弹出输入框，可直接收藏不含口令的地址。HTTP 为明文，请勿映射至公网。只在电脑预演时可将监听地址改为 `127.0.0.1:8080`。
 3. 手机首次接入前，在解压目录右键 **以管理员身份运行 `allow_firewall.bat`**，放行专用与公用网络入站 TCP 8080。VDJ 静默启动时可能没有系统询问弹窗。脚本先删除同名规则再添加，可重复执行。使用自定端口时，在管理员终端执行 `allow_firewall.bat 9000`，同时更新 HTTP 监听和全部访问地址。停用时运行 `remove_firewall.bat` 或 `remove_firewall.bat 9000`。安装与卸载脚本均不改防火墙。规则按端口生效，其他占用该端口的程序也会受影响。
 4. 依照下一节配置 OBS。场景、浏览器源和视频输入均可任意命名。启动 VirtualDJ 和 OBS，先后顺序不限。仅测试控台和手机时可关闭 OBS。
@@ -69,9 +69,9 @@ Go 单文件互动游戏服务，可在 Linux、macOS 和 Windows 上开发。Vi
 
 在控台选择游戏，从 P1 或 P2 点「单人开始」。另一台手机只观战。大屏左侧显示比赛、曲目、DJ 和北京时间，右侧保留透明 VJ 区。单独打开 `/custom/game/<id>/screen.html` 可看自动演示，演示不会向房间提交分数。
 
-**大屏 AUTO**　在 `/admin` 的「局势控制」中，待机时选好游戏，点「AUTO 开启大屏演示」。四款星糖游戏均可直接在正式 `/screen` 上演示，保留现场歌牌、公告和透明 VJ 区。演示不占手机、不计入今夜纪录。再次点击可停止。真人开局会立即接管，切换游戏、强制待机、待机热重载或服务重启也会退出演示。
+**大屏 AUTO**　在 `/admin` 的「局势控制」中，待机时选好游戏，点「AUTO 开启大屏演示」。七款 ANISO 游戏均可直接在正式 `/screen` 上演示，保留现场歌牌、公告和透明 VJ 区。演示不占手机、不计入今夜纪录。再次点击可停止。真人开局会立即接管，切换游戏、强制待机、待机热重载或服务重启也会退出演示。
 
-**版本兼容**　只更新四个游戏目录，旧服务仍可手动开局。要使用控台 AUTO，需同时更新游戏和服务程序，并刷新控台与大屏。新服务加载旧游戏时会隐藏 AUTO 按钮。连消、贪吃蛇和落块共用六色角色糖，贪吃蛇和落块的黄色糖右下角有金星标记。
+**版本兼容**　只更新七个游戏目录，旧服务仍可手动开局。要使用控台 AUTO，需同时更新游戏和服务程序，并刷新控台与大屏。新服务加载旧游戏时会隐藏 AUTO 按钮。连消、贪吃蛇和落块共用六色角色糖，贪吃蛇和落块的黄色糖右下角有金星标记。
 
 | 游戏 | 手机操作 | 结算 |
 | --- | --- | --- |
@@ -79,10 +79,15 @@ Go 单文件互动游戏服务，可在 Linux、macOS 和 Windows 上开发。Vi
 | 星糖贪吃蛇 `aniso_snake` | 滑动或按方向键转弯，不能直接掉头 | 普通糖 10 分，每第五颗金星 50 分。撞墙、撞身或填满棋盘自动结算 |
 | 星糖落块 `aniso_blocks` | 点按旋转，横滑平移，下滑直落。可长按左右和下移键，虚线框标记落点 | 每块 5 分，一次消除 n 行加 100 × n² 分。同一批消行中的金星清除所在列，每列另加 30 分。新块无处放置时结算 |
 | 星糖华容道 `aniso_klotski` | 拖动角色，为米歇尔让路。可撤销最近 256 步或重新开始 | 底部中央为出口。每移动一格算一步，通关得 10000 分减去步数 × 10，最低 1000 分。提前结束按主块下移的行数每行 100 分 |
+| 潮汐战线 `aniso_tide` | 方向键移动，按住射击 J，蓄满后按 K 爆发，C 切换认知滤网 | 击破敌人加分，失去全部生命后复活，手动结束结算 |
+| 夜港突围 `aniso_edge` | 左右移动，空格双跳，J 轻斩，K 重斩，下加重斩挑飞，L 闪避，U 拔刀，I 大招 | 连击和击破敌人加分，循环闯关，手动结束结算 |
+| 星轨速递 `aniso_orbit` | 点上轨 D 或下轨 J，长尾按住，两轨可同时按，T 对拍 | 跟随当前曲目 BPM，按判定和连击计分，换曲重新计分，手动结束结算 |
 
-贪吃蛇和落块等第一次操作或点「开始」才移动，切到后台或重新接管时暂停，点「继续」恢复。三款新游戏都可提前结束。华容道采用传统「横刀立马」布局，无解题提示。棋盘和 10 张棋块图沿用 [BanGKlotski](https://github.com/fflow2023/BanGKlotski) 的原图与初始位置，角色及相关素材版权归 BUSHIROAD 旗下 BanG Dream! 企划所有。
+联动版三款游戏建议横屏游玩，手机上直接点按画面旁的按钮即可。开局后按 P 可暂停或继续。星轨速递在没有曲目时可用加减键调速。服务沿用现有的 VirtualDJ 曲目信息，无需另开联动版程序。
 
-**热更新请一并复制四个 `aniso_*` 目录**到 `backend/custom/game/`，然后在控台点「热重载外部游戏」。三个新包复用同级 `aniso_match` 的画面组件、样式和素材，请保持目录名不变。更新文件清单见 `scripts/game_files.txt`。
+贪吃蛇和落块等第一次操作或点「开始」才移动，切到后台或重新接管时暂停，点「继续」恢复。贪吃蛇、落块和华容道都可提前结束。华容道采用传统「横刀立马」布局，无解题提示。棋盘和 10 张棋块图沿用 [BanGKlotski](https://github.com/fflow2023/BanGKlotski) 的原图与初始位置，角色及相关素材版权归 BUSHIROAD 旗下 BanG Dream! 企划所有。
+
+**热更新请一并复制七个 `aniso_*` 目录**到 `backend/custom/game/`，然后在控台点「热重载外部游戏」。这些游戏复用同级 `aniso_match` 的画面组件、样式和素材，请保持目录名不变。更新文件清单见 `scripts/game_files.txt`。
 
 ## 外部双页游戏包（纯 1P / 1P~2P）与 `data-slot` 占位开发指南
 
@@ -267,7 +272,7 @@ echo "$preview"
 "$preview/game_server"
 ~~~
 
-在另一个终端运行 `curl -fsS http://127.0.0.1:18080/api/games`，应列出 `diag_arcade`、`sample_tap` 和四款星糖游戏，`warnings` 为空。在浏览器分别打开 [控台](http://127.0.0.1:18080/admin)、[大屏](http://127.0.0.1:18080/screen)、[P1](http://127.0.0.1:18080/play/p1) 和 [P2](http://127.0.0.1:18080/play/p2)。展开“调试与维护”，注入模拟曲目并勾选预览底图，轮流测试单人和双人开局。按 Ctrl+C 正常退出，检查 `"$preview/show_state.json"` 与 `"$preview/records.json"`。此预演不连接本机 VirtualDJ 或 OBS。
+在另一个终端运行 `curl -fsS http://127.0.0.1:18080/api/games`，应列出 `diag_arcade`、`sample_tap` 和七款 ANISO 游戏，`warnings` 为空。在浏览器分别打开 [控台](http://127.0.0.1:18080/admin)、[大屏](http://127.0.0.1:18080/screen)、[P1](http://127.0.0.1:18080/play/p1) 和 [P2](http://127.0.0.1:18080/play/p2)。展开“调试与维护”，注入模拟曲目并勾选预览底图，轮流测试单人和双人开局。按 Ctrl+C 正常退出，检查 `"$preview/show_state.json"` 与 `"$preview/records.json"`。此预演不连接本机 VirtualDJ 或 OBS。
 
 **交叉编译** 按需要选一条执行。目标输出各自独立，命令不会更改调用终端的 `GOOS`、`GOARCH`。
 
@@ -312,7 +317,7 @@ go build -ldflags="-s -w" -o dist/game_server.exe ./cmd/game_server
 
 ### 四端浏览器验收
 
-在 `VdjArcadeCore` 运行 `node tests/aniso_match.mjs` 和 `node tests/aniso_games.mjs` 可独立检查四款游戏的规则与快照恢复。四端测试另覆盖实机尺寸模拟、P1 和 P2 单独开局、暂停接管、棋盘同步、出局结算和大屏演示。
+在 `VdjArcadeCore` 运行 `node tests/aniso_match.mjs` 和 `node tests/aniso_games.mjs` 可独立检查四款游戏的规则与快照恢复。四端测试另覆盖联动版三款游戏、实机尺寸模拟、P1 和 P2 单独开局、暂停接管、棋盘同步、出局结算和大屏演示。
 
 Go 测试使用临时目录、回环 UDP、真实 WebSocket 和本地模拟 OBS。Windows 批处理测试用替身记录命令参数，不改变防火墙。额外的浏览器测试需要 [Node.js](https://nodejs.org/en/download) 与 [Chrome](https://www.google.com/chrome/)，已验证 Node 24 与 `playwright-core@1.66.1`。它们仅用于开发验收。先按前文构建**本机**程序，运行浏览器测试前无需手动启动服务。
 

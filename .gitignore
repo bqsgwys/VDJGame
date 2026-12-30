@@ -1,5 +1,6 @@
 /build*/
 /dist/
+/releases/
 /.venv/
 /.vs/
 /third_party/vdj_sdk/vdjPlugin8.h
