@@ -6,6 +6,10 @@ const assert=require('node:assert/strict');
 const {once}=require('node:events');
 const {setTimeout:delay}=require('node:timers/promises');
 const root=path.resolve(__dirname,'..');
+const binary=process.platform==='win32'?'game_server.exe':'game_server';
+const built=process.argv[2] ? path.resolve(process.argv[2]) :
+ path.join(root,'dist',process.platform==='win32'?'':'native',binary);
+fs.accessSync(built,fs.constants.X_OK);
 const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'Arcade 测试 '));
 const out=path.join(root,'tmp');
 fs.mkdirSync(out,{recursive:true});
@@ -22,14 +26,21 @@ async function run(){
  udpPort=rx.address().port;rx.close();
  udp.bind(0,host);await once(udp,'listening');
  const addr='http://'+host+':'+port;
- fs.copyFileSync(path.join(root,'dist/game_server.exe'),path.join(dir,'game_server.exe'));
+ fs.copyFileSync(built,path.join(dir,binary));
  fs.cpSync(path.join(root,'custom/game/sample_tap'),path.join(dir,'custom/game/sample_tap'),{recursive:true});
  fs.mkdirSync(path.join(dir,'custom/game/incomplete'));
  fs.writeFileSync(path.join(dir,'config.json'),JSON.stringify({http:{listen:host+':'+port},
    vdj:{udp_listen:host+':'+udpPort,udp_cmd_target:host+':'+udp.address().port},obs:{enabled:false}}));
- proc=spawn(path.join(dir,'game_server.exe'),[],{windowsHide:true,stdio:['ignore','inherit','inherit']});
- for(let i=0;i<80;i++){try{if((await fetch(addr+'/api/games')).ok)break}catch{}await delay(60)}
- browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-proxy-server']});
+ proc=spawn(path.join(dir,binary),[],{windowsHide:true,stdio:['ignore','inherit','inherit']});
+ await once(proc,'spawn');
+ for(let i=0;i<80;i++){
+  if(proc.exitCode!==null)throw Error('Local server exited during startup. Check the host OS and binary architecture.');
+  try{if((await fetch(addr+'/api/games')).ok)break}catch{}
+  if(i===79)throw Error('Timed out waiting for local game_server');
+  await delay(60);
+ }
+ const chrome=process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {channel:'chrome'};
+ browser=await chromium.launch({...chrome,headless:true,args:['--no-proxy-server']});
  async function open(route,width,height){
   const page=await browser.newPage({viewport:{width,height},isMobile:width<600,hasTouch:width<600});
   page.setDefaultTimeout(5000);
@@ -143,7 +154,7 @@ async function run(){
 }
 run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
  if(browser)await browser.close();
- if(proc&&proc.exitCode===null){send({type:'vdj_shutdown'});await delay(950);if(proc.exitCode===null)proc.kill()}
+ if(proc?.pid&&proc.exitCode===null){send({type:'vdj_shutdown'});await delay(950);if(proc.exitCode===null)proc.kill()}
  udp.close();
  if(path.dirname(dir)===require('node:os').tmpdir()&&path.basename(dir).startsWith('Arcade 测试 '))fs.rmSync(dir,{recursive:true,force:true});
 });

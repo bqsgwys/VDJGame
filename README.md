@@ -1,6 +1,36 @@
 # VdjGameBridge
 
-Windows x64 的 VirtualDJ 8 自启插件。它直接调用插件 SDK，向同机游戏推送曲目和进度，可接收反向 VDJScript。安装包带一个可运行的验证后端，无需 Network Control、额外的 VC++ 运行库或现场安装 Python。
+仓库包含 Windows x64 的 VirtualDJ 8 自启插件、Go 游戏服务与一个可选的 Python 验证后端。插件通过 SDK 获取曲目和进度，并接收反向 VDJScript。游戏服务可以在 Linux、macOS 和 Windows 上独立开发和联调。
+
+## 从新机器复现
+
+[执行与验收清单](AGENT.md) · [架构、配置与故障排查](Design.md) · [游戏 SDK 和现场部署](VdjArcadeCore/README.md)
+
+使用有该项目读取权限的清华 Git 账号，先配置 Git 和 SSH。以下命令在 PowerShell 和 POSIX shell 中都可用。已有工作副本时进入根目录，记录当前提交即可。
+
+~~~sh
+git clone git@git.tsinghua.edu.cn:JiSeDai/vdjgame.git VDJGame
+cd VDJGame
+git rev-parse HEAD
+~~~
+
+以下命令均从仓库根目录运行。只有构建 Go 服务时需要 [Go 1.22 或更高版本](https://go.dev/doc/install)，用 `go version` 和 `go env GOHOSTOS GOHOSTARCH` 检查当前工具链。首次获取模块、SDK 或测试工具时需要联网或准备相应缓存。
+
+| 想复现的内容 | 开发机 | 命令 | 产物 |
+| --- | --- | --- | --- |
+| 本机运行 Go 服务及网页 | Linux / macOS | `sh VdjArcadeCore/scripts/build.sh native` | `VdjArcadeCore/dist/native/game_server` |
+| 为演出电脑交叉编译 Go 服务 | Linux / macOS | `sh VdjArcadeCore/scripts/build.sh windows-amd64` | `VdjArcadeCore/dist/windows-amd64/game_server.exe` |
+| 仅构建 Windows 后端 | Windows x64 | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\VdjArcadeCore\scripts\build_windows.ps1` | `VdjArcadeCore\dist\game_server.exe` |
+| 从源码构建 DLL 与 Go 整合包 | Windows x64 + MSVC | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\pack_release.ps1 -Arcade` | `dist\VdjGameBridge_Arcade.zip` |
+| 直接在演出电脑安装 | Windows x64 | 解压 [已发布的互动版](releases/VdjGameBridge-Arcade-1.0.0-win-x64.zip)，退出 VirtualDJ，双击 `install.bat` | `Plugins64\AutoStart` |
+
+`sh` 脚本在构建机执行 Go 测试与 `go vet`，然后编译目标程序，复制配置模板、外部游戏和适用的防火墙脚本。脚本支持 `linux-amd64`、`linux-arm64`、`darwin-amd64`、`darwin-arm64` 目标。`darwin-arm64` 适用于 Apple 芯片 Mac。运行交叉编译的程序需要对应系统和架构。[完整命令和本机预演步骤](VdjArcadeCore/README.md#跨平台构建) 包含无 VirtualDJ、无 OBS 的联调方法及浏览器测试依赖。
+
+### 非 Windows 开发机如何完成整合包
+
+`CMakeLists.txt` 对 C++ 工程要求 Windows、MSVC 和 x64，核心测试也使用 Win32。Go 的 `GOOS` 只控制后端。需要自行构建插件时，可在 Windows x64 实机、虚拟机或构建节点上使用 [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)，勾选“使用 C++ 的桌面开发”、Windows SDK、CMake 工具，再装 Go。按上面的克隆命令取得代码，在全新工作副本用 `git switch --detach <提交号>` 对齐开发机已推送的提交，核对 `git rev-parse HEAD` 后运行表中的 `-Arcade` 命令。无需把开发机的 `config.json`、OBS 密码或演出状态传到构建机。
+
+若只改 Go 后端，可复用已发布互动版的 DLL。把干净构建的 `dist/windows-amd64/game_server.exe` 及变更的示例资源复制到解压包的 `backend\`，保留安装包的默认配置，退出 VirtualDJ 后执行该包的 `install.bat`。安装器会核对文件并更新清单。只改外部游戏时，按 [外部双页游戏开发指南](VdjArcadeCore/README.md) 放入游戏目录后热重载即可。
 
 ## 互动游戏版
 
@@ -95,7 +125,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\pack_release
 
 **一键构建** 请先退出 VirtualDJ，以免占用单实例锁。打包脚本可从 Visual Studio Build Tools 定位 CMake，并按 [SDK 说明](third_party/vdj_sdk/README.md) 获取官方头文件。默认验证包另需 x64 Python 3.9+ 和 PyInstaller 6.x，脚本会在项目内的 `.venv` 准备打包工具。首次下载 SDK 或依赖需要联网。可用 `-Python` 传入已有 PyInstaller 的解释器。
 
-1.0.0 分发包采用 Visual Studio Build Tools 2026、MSVC 19.52、Windows SDK 10.0.26100、CMake 4.3.1、Python 3.11 和 PyInstaller 6.22.3 构建。[验证记录](docs/verification.md) 列出实机和自动化测试的范围。
+Python 验证版 1.0.0 采用 Visual Studio Build Tools 2026、MSVC 19.52、Windows SDK 10.0.26100、CMake 4.3.1、Python 3.11 和 PyInstaller 6.22.3 构建。[验证版记录](docs/verification.md) 仅对应原 Python 包。互动版使用 Go，验收入口见 [AGENT.md](AGENT.md)。
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\pack_release.ps1

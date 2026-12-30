@@ -1,6 +1,8 @@
 # VdjArcadeCore
 
-Windows x64 单文件互动游戏服务。VirtualDJ 提供曲目状态，OBS 合成大屏，手机计算游戏，Go 负责房间、中继、结算和设备协调。内置的 `diag_arcade` 可独立运行。发行包另带 `custom/game/sample_tap`，用来验证外部单人游戏可以随时装入。
+Go 单文件互动游戏服务，可在 Linux、macOS 和 Windows 上开发。VirtualDJ 提供曲目状态，OBS 合成大屏，手机计算游戏，Go 负责房间、中继、结算和设备协调。内置的 `diag_arcade` 可独立运行。发行包另带 `custom/game/sample_tap`，用来验证外部单人游戏可以随时装入。
+
+如果在非 Windows 机器开发，从[跨平台构建](#跨平台构建)开始。下文的首次部署适用于 Windows x64 演出电脑。
 
 ## 首次部署
 
@@ -217,9 +219,58 @@ sdk.ready()
 | 场控 → 服务端 | `admin_cmd` 的 `data.action` 为 `select_game`、`start_1p`、`start_2p`、`standby`、`reload_games`、`clear_records`、`update_show`、`debug_vj_preview`、`mock_vdj`、`send_vdj`、`refresh_obs_screen` |
 | 各端 → 服务端 | `heartbeat`，周期由 `room_state.heartbeat_ms` 给出 |
 
-## 构建与验收
+## 跨平台构建
 
-需要 Windows x64、Go 1.22+。运行时不需要 Python、Node 或额外 DLL。Go 仅依赖标准库和 Gorilla WebSocket。Go 1.24 起文件打开会额外使用 [os.OpenInRoot](https://pkg.go.dev/os#OpenInRoot)。在 `VdjArcadeCore` 下执行以下 PowerShell 命令。
+以下命令从仓库的 `VdjArcadeCore` 目录运行。先安装 [Go 1.22+](https://go.dev/doc/install)。运行时只需编译出的服务程序与需要的外部资源。模块版本由 `go.mod`、`go.sum` 记录。Go 1.24 起会额外使用 [os.OpenInRoot](https://pkg.go.dev/os#OpenInRoot)。首次开发需联网获取 Gorilla WebSocket，也可使用已准备的 Go 模块缓存。
+
+### Linux 与 macOS
+
+~~~sh
+go version
+go env GOHOSTOS GOHOSTARCH
+sh scripts/build.sh native
+~~~
+
+脚本先用本机系统与架构执行 `go mod download`、`go mod verify`、`go test ./...` 和 `go vet ./...`，然后关闭 CGO 构建目标程序。它在 `dist/<目标>/` 准备配置模板、默认配置和示例游戏。重复构建保留已有的 `config.json`，会更新示例文件。请将自己的游戏放在独立目录。
+
+**本机预演** 可用以下命令创建临时副本，只监听回环地址，关闭 OBS 控制，避开演出用的 UDP 端口。临时目录可在停服后保留用来检查落盘文件。服务按可执行文件所在目录读取配置，改变终端的当前目录不会改变配置来源。
+
+~~~sh
+preview=$(mktemp -d)
+cp dist/native/game_server "$preview/"
+cp -R dist/native/custom "$preview/"
+printf '%s\n' '{"http":{"listen":"127.0.0.1:18080"},"obs":{"enabled":false},"vdj":{"udp_listen":"127.0.0.1:29527","udp_cmd_target":"127.0.0.1:29528"}}' > "$preview/config.json"
+echo "$preview"
+"$preview/game_server"
+~~~
+
+在另一个终端运行 `curl -fsS http://127.0.0.1:18080/api/games`，应列出 `diag_arcade` 和 `sample_tap`，`warnings` 为空。在浏览器分别打开 [控台](http://127.0.0.1:18080/admin)、[大屏](http://127.0.0.1:18080/screen)、[P1](http://127.0.0.1:18080/play/p1) 和 [P2](http://127.0.0.1:18080/play/p2)。展开“调试与维护”，注入模拟曲目并勾选预览底图，轮流测试单人和双人开局。按 Ctrl+C 正常退出，检查 `"$preview/show_state.json"` 与 `"$preview/records.json"`。此预演不连接本机 VirtualDJ 或 OBS。
+
+**交叉编译** 按需要选一条执行。目标输出各自独立，命令不会更改调用终端的 `GOOS`、`GOARCH`。
+
+~~~sh
+sh scripts/build.sh windows-amd64
+sh scripts/build.sh linux-amd64
+sh scripts/build.sh linux-arm64
+sh scripts/build.sh darwin-amd64
+sh scripts/build.sh darwin-arm64
+~~~
+
+例如从 Apple 芯片 Mac 为 Windows x64 打包，取 `dist/windows-amd64/game_server.exe`，用 `go version -m dist/windows-amd64/game_server.exe` 核对 `GOOS=windows`、`GOARCH=amd64`、`CGO_ENABLED=0`。Linux 和 macOS 目标的文件名是 `game_server`。若跨机器复制后丢失可执行位，可在目标机器执行 `chmod +x ./game_server`。
+
+只需 Windows 后端单文件时，也可直接用 Go 编译。先执行本机测试，交叉编译变量仅作用于最后一条命令，避免在当前系统执行异平台测试二进制。
+
+~~~sh
+CGO_ENABLED=0 GOOS="$(go env GOHOSTOS)" GOARCH="$(go env GOHOSTARCH)" go test -count=1 -v ./...
+mkdir -p dist/windows-amd64
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o dist/windows-amd64/game_server.exe ./cmd/game_server
+~~~
+
+单文件已嵌入页面和内置游戏。需要外部示例时一并复制 `custom/game/sample_tap/`。本机 OBS 自动认证与场景导入针对 Windows 常规安装。其他系统联调 OBS 可手动设置 `obs.use_local_config=false`、`obs.url` 和认证。Windows 安装、插件宿主、真实 Spout 和防火墙验收需回到演出机或 Windows 测试机，详见[主工程](../README.md)。
+
+### Windows x64
+
+在 `VdjArcadeCore` 下执行以下 PowerShell 命令。
 
 ~~~powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build_windows.ps1
@@ -236,6 +287,25 @@ go vet ./...
 go build -ldflags="-s -w" -o dist/game_server.exe ./cmd/game_server
 ~~~
 
-测试使用临时目录、回环 UDP、真实 WebSocket 和本地模拟 OBS。Windows 批处理测试用替身记录命令参数，不改变防火墙。可选的 `node tests/browser.cjs` 需要本机 Chrome 和测试用 `playwright-core`。它在隔离端口启动编译出的 EXE，运行四个页面、检查真实透明度和触控尺寸、执行 15 秒外部游戏，在 `tmp` 留下截图后发送关闭包。
+### 四端浏览器验收
+
+Go 测试使用临时目录、回环 UDP、真实 WebSocket 和本地模拟 OBS。Windows 批处理测试用替身记录命令参数，不改变防火墙。额外的浏览器测试需要 [Node.js](https://nodejs.org/en/download) 与 [Chrome](https://www.google.com/chrome/)，已验证 Node 24 与 `playwright-core@1.66.1`。它们仅用于开发验收。先按前文构建**本机**程序，运行浏览器测试前无需手动启动服务。
+
+Linux / macOS 使用 `sh scripts/build.sh native` 的产物。
+
+~~~sh
+npm install --prefix ./tmp/ui --ignore-scripts --no-save --no-package-lock --no-audit --no-fund playwright-core@1.66.1
+NODE_PATH="$PWD/tmp/ui/node_modules" node tests/browser.cjs
+~~~
+
+Windows PowerShell 默认使用 `scripts\build_windows.ps1` 的产物。
+
+~~~powershell
+npm.cmd install --prefix .\tmp\ui --ignore-scripts --no-save --no-package-lock --no-audit --no-fund playwright-core@1.66.1
+$env:NODE_PATH = (Resolve-Path .\tmp\ui\node_modules).Path
+node tests/browser.cjs
+~~~
+
+可用第一个参数显式指定本机程序，如 `node tests/browser.cjs dist/native/game_server.exe`。浏览器安装位置非标准时，将环境变量 `CHROME_PATH` 设为 Chrome 或 Chromium 可执行文件的绝对路径。测试会在隔离端口启动本机服务，检查四个页面、透明度和触控尺寸、执行 15 秒外部游戏，在 `tmp` 留下截图后发送关闭包。通过时输出 `Browser acceptance passed` 和退出耗时。Windows 防火墙规则、真机触控和真实 OBS 合成需另行验证。
 
 从仓库根目录运行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\packaging\pack_release.ps1 -Arcade` 可同时编译、测试插件和服务并生成 `dist\VdjGameBridge_Arcade.zip`。整合包始终使用干净的配置模板，不导出开发机上的本地配置和演出记录。插件编译前提见 [主工程文档](../README.md)。
