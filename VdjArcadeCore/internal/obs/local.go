@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 
 	"vdjarcade/internal/config"
@@ -18,6 +19,9 @@ func localEndpoint(c config.OBS) config.OBS {
 		return c
 	}
 	root := os.Getenv("APPDATA")
+	if runtime.GOOS == "darwin" && root == "" {
+		root, _ = os.UserConfigDir()
+	}
 	if !filepath.IsAbs(root) {
 		return c
 	}

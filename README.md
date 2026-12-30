@@ -2,6 +2,8 @@
 
 仓库包含 Windows x64 的 VirtualDJ 8 自启插件、Go 游戏服务与一个可选的 Python 验证后端。插件通过 SDK 获取曲目和进度，并接收反向 VDJScript。游戏服务可以在 Linux、macOS 和 Windows 上独立开发和联调。
 
+[Mac 版插件、Syphon 输出和局域网配置](docs/macos.md)
+
 ## 从新机器复现
 
 [执行与验收清单](AGENT.md) · [架构、配置与故障排查](Design.md) · [游戏 SDK 和现场部署](VdjArcadeCore/README.md)

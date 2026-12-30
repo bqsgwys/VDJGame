@@ -12,10 +12,11 @@ import (
 )
 
 type HTTP struct {
-	Listen   string `json:"listen"`
-	P1Key    string `json:"p1_key"`
-	P2Key    string `json:"p2_key"`
-	AdminPIN string `json:"admin_pin"`
+	LANInterface string `json:"lan_interface,omitempty"`
+	Listen       string `json:"listen"`
+	P1Key        string `json:"p1_key"`
+	P2Key        string `json:"p2_key"`
+	AdminPIN     string `json:"admin_pin"`
 }
 
 type Hooks struct {
@@ -30,6 +31,8 @@ type VDJ struct {
 }
 
 type OBS struct {
+	CanvasWidth       int    `json:"canvas_width,omitempty"`
+	CanvasHeight      int    `json:"canvas_height,omitempty"`
 	UseLocalConfig    bool   `json:"use_local_config"`
 	Enabled           bool   `json:"enabled"`
 	URL               string `json:"url"`
@@ -81,6 +84,12 @@ func Load(dir string) (Config, error) {
 	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return c, fmt.Errorf("config.json: %w", err)
+	}
+	if c.HTTP.LANInterface != "" && (c.HTTP.P1Key == "" || c.HTTP.P2Key == "" || c.HTTP.AdminPIN == "" || c.HTTP.P1Key == c.HTTP.P2Key || c.HTTP.P1Key == c.HTTP.AdminPIN || c.HTTP.P2Key == c.HTTP.AdminPIN) {
+		return c, errors.New("LAN mode requires three distinct access codes")
+	}
+	if (c.OBS.CanvasWidth == 0) != (c.OBS.CanvasHeight == 0) || c.OBS.CanvasWidth < 0 || c.OBS.CanvasHeight < 0 {
+		return c, errors.New("invalid canvas size")
 	}
 	for _, addr := range []string{c.VDJ.UDPListen, c.VDJ.CmdTarget} {
 		host, _, err := net.SplitHostPort(addr)

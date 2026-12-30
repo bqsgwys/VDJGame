@@ -324,7 +324,7 @@ func (c *Client) animateLocked() {
 	}()
 }
 func (c *Client) transform(ctx context.Context, s *connection, id int, l VjLayout, wait bool) error {
-	_, err := s.request(ctx, "SetSceneItemTransform", map[string]any{"sceneName": c.cfg.Scene, "sceneItemId": id, "sceneItemTransform": l.transform()}, wait)
+	_, err := s.request(ctx, "SetSceneItemTransform", map[string]any{"sceneName": c.cfg.Scene, "sceneItemId": id, "sceneItemTransform": l.onCanvas(c.cfg.CanvasWidth, c.cfg.CanvasHeight).transform()}, wait)
 	return err
 }
 func (c *Client) switches(ctx context.Context, s *connection, id int, l VjLayout, monitor bool) {

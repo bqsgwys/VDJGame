@@ -122,6 +122,8 @@ async function run(){
  await click(admin,'standby');
  await admin.selectOption('#games','sample_tap');
  await p2.getByText('极速连点',{exact:true}).waitFor();
+ // P2 and admin consume independent WebSockets; wait for both updates.
+ await admin.locator('#start2:disabled').waitFor();
  assert(await admin.locator('#start2').isDisabled());
  await click(p2,'solo');
  await b.locator('button').tap();await b.locator('button').tap();

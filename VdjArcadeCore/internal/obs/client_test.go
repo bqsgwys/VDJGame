@@ -273,3 +273,14 @@ func TestOBSRequestsTweenPreemptionReconnectAndRefresh(t *testing.T) {
 	mock.wait(t, before, func(v call) bool { return v.Name == "SetSourceFilterEnabled" && v.Data["filterEnabled"] == false })
 	mock.wait(t, before, func(v call) bool { return v.Name == "SetSceneItemEnabled" && v.Data["sceneItemEnabled"] == true })
 }
+
+func TestCenteredCanvas(t *testing.T) {
+	l := Full().onCanvas(1440, 900)
+	if l.X != 0 || l.Y != 45 || l.W != 1440 || l.H != 810 || Full().onCanvas(0, 0) != Full() {
+		t.Fatal(l)
+	}
+	s := VjLayout{X: 650, Y: 100, W: 432, H: 160}.onCanvas(1440, 900)
+	if s.X != 487.5 || s.Y != 120 || s.W != 324 || s.H != 120 {
+		t.Fatal(s)
+	}
+}

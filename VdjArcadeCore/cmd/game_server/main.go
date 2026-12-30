@@ -52,11 +52,15 @@ func run(ctx context.Context, base string) error {
 	}
 	controller := obs.New(c.OBS, h.OnOBS)
 	h.BindOBS(controller)
-	listener, err := net.Listen("tcp", c.HTTP.Listen)
+	network := "tcp"
+	if c.HTTP.LANInterface != "" {
+		network = "tcp4"
+	}
+	listener, err := net.Listen(network, c.HTTP.Listen)
 	if err != nil {
 		return fmt.Errorf("HTTP: %w", err)
 	}
-	svc := &http.Server{Handler: server.Handler(catalog, h), ReadHeaderTimeout: 4 * time.Second, IdleTimeout: 30 * time.Second}
+	svc := &http.Server{Handler: server.LAN(c.HTTP, server.Handler(catalog, h)), ReadHeaderTimeout: 4 * time.Second, IdleTimeout: 30 * time.Second}
 	stopped, stop := context.WithCancel(ctx)
 	defer stop()
 	obsContext, endOBS := context.WithCancel(context.Background())

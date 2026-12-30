@@ -48,3 +48,15 @@ func (l VjLayout) transform() map[string]any {
 	return map[string]any{"alignment": 5, "boundsAlignment": 0, "boundsType": bounds[l.Fit],
 		"positionX": l.X, "positionY": l.Y, "boundsWidth": l.W, "boundsHeight": l.H}
 }
+
+// Match the centered, aspect-preserving fit of the 1920x1080 browser source.
+func (l VjLayout) onCanvas(width, height int) VjLayout {
+	if width <= 0 || height <= 0 {
+		return l
+	}
+	w, h := float64(width), float64(height)
+	scale := math.Min(w/1920, h/1080)
+	l.X, l.Y = (w-1920*scale)/2+l.X*scale, (h-1080*scale)/2+l.Y*scale
+	l.W, l.H = l.W*scale, l.H*scale
+	return l
+}
