@@ -27,7 +27,11 @@ async function run(){
  udp.bind(0,host);await once(udp,'listening');
  const addr='http://'+host+':'+port;
  fs.copyFileSync(built,path.join(dir,binary));
- fs.cpSync(path.join(root,'custom/game/sample_tap'),path.join(dir,'custom/game/sample_tap'),{recursive:true});
+ for(const name of fs.readFileSync(path.join(root,'scripts/game_files.txt'),'utf8').trim().split(/\r?\n/)){
+  const target=path.join(dir,'custom/game',name);
+  fs.mkdirSync(path.dirname(target),{recursive:true});
+  fs.copyFileSync(path.join(root,'custom/game',name),target);
+ }
  fs.mkdirSync(path.join(dir,'custom/game/incomplete'));
  fs.writeFileSync(path.join(dir,'config.json'),JSON.stringify({http:{listen:host+':'+port},
    vdj:{udp_listen:host+':'+udpPort,udp_cmd_target:host+':'+udp.address().port},obs:{enabled:false}}));
@@ -91,8 +95,77 @@ async function run(){
  await admin.locator('#cmdForm button').click();
  assert.equal(JSON.parse((await cmd)[0]).cmd,'set test 1');
  await click(admin,'refresh');await click(admin,'reload');
- await click(p1,'solo');
  const a=p1.frameLocator('#game'),b=p2.frameLocator('#game'),s=screen.frameLocator('#game');
+ // The featured game is an untimed solo round. Only the phone produces moves.
+ assert.equal(await admin.inputValue('#games'),'aniso_match');
+ assert(await admin.locator('#start2').isDisabled());
+ await screen.evaluate(()=>FrameHost.on('snapshot',(slot,state)=>{window.latest={slot,...state}}));
+ await click(p1,'solo');
+ await a.locator('#finish:enabled').waitFor();
+ await s.locator('#title').getByText('彩色の夜 🎧').waitFor();
+ await s.getByText('155 BPM').waitFor();
+ await s.locator('#name').getByText(/DJ SAMPLE/).first().waitFor();
+ await layout({fit:'outer',h:1080});
+ await screen.waitForFunction(()=>getComputedStyle(document.getElementById('notice')).opacity==='1');
+ assert.equal(await p2.locator('#game').getAttribute('src'),'about:blank');
+ await screen.waitForFunction(()=>window.latest?.cells?.length===60);
+ await delay(1200);
+ assert.equal(await screen.evaluate(()=>window.latest.score),0,'no autoplay in a live room');
+ await shot(p1,'match-phone');await shot(screen,'match-screen');
+ for(const [width,height] of [[320,568],[844,390],[390,844]]){
+  await p1.setViewportSize({width,height});
+  await p1.waitForFunction(([w,h])=>innerWidth===w&&innerHeight===h,[width,height]);
+  for(const id of ['#board','#finish']){
+   const r=await a.locator(id).boundingBox();
+   assert(r.y>=0&&r.x>=0&&r.y+r.height<=height&&r.x+r.width<=width,
+    id+' outside '+width+' × '+height+': '+JSON.stringify(r));
+  }
+  if(width!==390)await shot(p1,'match-'+width);
+ }
+ const tile=async(frame,i)=>{
+  const r=await frame.locator('#board').boundingBox();
+  return {x:r.x+r.width*(i%6+.5)/6,y:r.y+r.height*(Math.floor(i/6)+.5)/10};
+ };
+ const tapTile=async(page,frame,i)=>{
+  const {x,y}=await tile(frame,i);
+  await page.touchscreen.tap(x,y);
+ };
+ await tapTile(p1,a,14);await tapTile(p1,a,14);
+ await screen.waitForFunction(()=>window.latest.score>=90);
+ await p1.reload(); // Recover a bomb wave even when the board is still falling.
+ await a.locator('#finish:enabled').waitFor();
+ await screen.waitForFunction(()=>!window.latest.pending&&window.latest.score>=90);
+ const score=await screen.evaluate(()=>window.latest.score);
+ await p2.getByText('P1 · '+score+' 分').waitFor();
+ const canvas=frame=>frame.locator('#board').evaluate(e=>e.toDataURL());
+ assert.equal(await canvas(a)===await canvas(s),true,'settled canvases differ');
+ await a.locator('#finish').tap();
+ await screen.waitForSelector('#result');
+ assert.equal(await screen.locator('#result strong').innerText(),score+' 分');
+ await click(admin,'standby');
+ await click(p2,'solo');
+ await b.locator('#finish:enabled').waitFor();
+ await s.getByText('P2 · PLAY').waitFor();
+ await admin.locator('#preview').uncheck();
+ await screen.waitForFunction(()=>getComputedStyle(document.getElementById('preview')).opacity==='0');
+ assert.equal((await pixel(870,470))[3],0,'live match must reveal OBS video');
+ const from=await tile(b,46),to=await tile(b,47);
+ await p2.mouse.move(from.x,from.y);await p2.mouse.down();
+ await p2.mouse.move(to.x,to.y,{steps:4});await p2.mouse.up();
+ await b.locator('#finish').tap(); // Finish during the swap, after all cascades.
+ await screen.waitForSelector('#result');
+ const final=await screen.evaluate(()=>window.latest);
+ assert(final.slot==='p2'&&final.score>0&&!final.pending);
+ assert.equal(await screen.locator('#result strong').innerText(),final.score+' 分');
+ await click(admin,'standby');
+ const demo=await open('/custom/game/aniso_match/screen.html',1280,720);
+ await demo.getByText('AUTO 演示').waitFor();
+ await demo.waitForFunction(()=>Number(document.getElementById('score').textContent)>0);
+ await shot(demo,'match-demo');await demo.close();
+ await admin.locator('#preview').check();
+ await admin.selectOption('#games','diag_arcade');
+ await p1.getByText('脉冲联调',{exact:true}).waitFor();
+ await click(p1,'solo');
  await a.locator('#add').click();await s.getByText('10',{exact:true}).waitFor();
  assert.equal(await p2.locator('#game').getAttribute('src'),'about:blank');
  await p2.getByText('P1 · 10 分').waitFor();

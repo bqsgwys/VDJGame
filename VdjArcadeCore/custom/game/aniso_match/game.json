@@ -1,0 +1,10 @@
+{
+  "id": "aniso_match",
+  "name": "星糖连消",
+  "version": "1.0.0",
+  "description": "连锁爆破版 · 不限时。滑动换糖，双击特殊糖引爆，点结束结算。",
+  "supported_modes": ["1p"],
+  "preferred_orientation": "portrait",
+  "screen_page": "screen.html",
+  "play_page": "play.html"
+}

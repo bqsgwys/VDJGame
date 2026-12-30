@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>星糖连消 · 连锁爆破版</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="/shared/game_sdk.js"></script>
+</head>
+<body class="phone">
+  <main>
+    <header>
+      <div class="title"><b id="player"></b><h1>星糖连消</h1></div>
+      <div id="stats">
+        <div><small>SCORE</small><strong id="score">000000</strong></div>
+        <div><small>COMBO</small><strong id="combo">× 1</strong></div>
+      </div>
+      <div id="mascot"><canvas id="cheer" width="320" height="380" aria-hidden="true"></canvas></div>
+    </header>
+    <canvas id="board" width="480" height="800" aria-label="六列十行星糖棋盘，滑动或依次点选相邻两格进行交换"></canvas>
+    <footer>
+      <p>滑动换糖，连成三个消除<br>双击特殊糖，原地引爆</p>
+      <button id="finish" disabled>
+        <svg width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+          <path d="M2 2h2v17H2zm3 0h12v12H5zM5 2v4h4V2zm8 0v4h4V2zM9 6v4h4V6zm-4 4v4h4v-4zm8 0v4h4v-4z" fill-rule="evenodd"/>
+        </svg><span>结束结算</span>
+      </button>
+    </footer>
+  </main>
+  <script type="module" src="play.js"></script>
+</body></html>

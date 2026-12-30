@@ -255,7 +255,7 @@ INT_PTR CALLBACK SettingsDialog::procedure(HWND hwnd, UINT msg, WPARAM wParam, L
             CheckDlgButton(self->panel_, IDC_LOCAL_OBS, BST_CHECKED);
             ArcadeEdit::updateLocalControls(self->panel_);
             try { self->status(ArcadeEdit::importScene(self->panel_)); }
-            catch (...) { self->status(L"已选择本机认证。场景集合不可用，请手动填写源名。"); }
+            catch (...) { self->status(L"已选择本机认证。运行时会自动识别节目场景和来源。"); }
             return TRUE;
         }
     } catch (...) {

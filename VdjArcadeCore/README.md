@@ -6,10 +6,10 @@ Go 单文件互动游戏服务，可在 Linux、macOS 和 Windows 上开发。Vi
 
 ## 首次部署
 
-1. 完整解压 [Windows 整合包](../releases/VdjGameBridge-Arcade-1.0.0-win-x64.zip)，退出 VirtualDJ，双击 `install.bat`。若使用自定义目录，可运行 `install.bat -HomeFolder "D:\VirtualDJ"`。指定包含 `Plugins64` 的数据目录。程序本体可以位于 `D:\Program Files\VirtualDJ`。安装目录下的 `Plugins64\AutoStart\backend` 是下文的服务目录。
+1. 完整解压 [Windows 整合包](../releases/VdjGameBridge-Arcade-Spout-win-x64.zip)，退出 VirtualDJ，双击 `install.bat`。若使用自定义目录，可运行 `install.bat -HomeFolder "D:\VirtualDJ"`。指定包含 `Plugins64` 的数据目录。程序本体可以位于 `D:\Program Files\VirtualDJ`。安装目录下的 `Plugins64\AutoStart\backend` 是下文的服务目录。
 2. 检查已安装的 `backend\config.json`。默认 `http.listen` 是 `0.0.0.0:8080`，`admin_pin`、`p1_key`、`p2_key` 都为空。**请只使用可信的专用热点。** 能连到该端口的人默认可以接管玩家、改演出信息或发送 VDJScript。建议为三个角色分别设置访问码。页面会弹出输入框，可直接收藏不含口令的地址。HTTP 为明文，请勿映射至公网。只在电脑预演时可将监听地址改为 `127.0.0.1:8080`。
 3. 手机首次接入前，在解压目录右键 **以管理员身份运行 `allow_firewall.bat`**，放行专用与公用网络入站 TCP 8080。VDJ 静默启动时可能没有系统询问弹窗。脚本先删除同名规则再添加，可重复执行。使用自定端口时，在管理员终端执行 `allow_firewall.bat 9000`，同时更新 HTTP 监听和全部访问地址。停用时运行 `remove_firewall.bat` 或 `remove_firewall.bat 9000`。安装与卸载脚本均不改防火墙。规则按端口生效，其他占用该端口的程序也会受影响。
-4. 依照下一节配置 OBS，浏览器源名称与 `obs.screen_source_name` 保持一致，默认 `Game_Screen`。启动 VirtualDJ 和 OBS，先后顺序不限。仅测试控台和手机时可关闭 OBS。
+4. 依照下一节配置 OBS。场景、浏览器源和视频输入均可任意命名。启动 VirtualDJ 和 OBS，先后顺序不限。仅测试控台和手机时可关闭 OBS。
 5. 电脑开启 Windows 移动热点，两台手机和场控手机加入。热点主机地址通常为 `192.168.137.1`，实际以 `ipconfig` 中热点网卡的 IPv4 地址为准。将下表前三个地址分别添加到对应手机主屏幕，演出时保持页面在前台并关闭自动锁屏。
 
 | 设备 | 示例地址 | 用途 |
@@ -22,13 +22,13 @@ Go 单文件互动游戏服务，可在 Linux、macOS 和 Windows 上开发。Vi
 
 ### OBS 单场景
 
-- 设置 1920 × 1080 基础画布。新建场景 `Main`，下层放名为 `VDJ_Spout` 的 VJ 输入，上层放名为 `Game_Screen` 的浏览器源。两个源放在同一场景的顶层，名称大小写与配置一致。
-- 浏览器源宽 1920、高 1080，使用上表本机网址，保持背景透明。不要在来源 CSS 中增加实色背景。建议关闭“不可见时关闭源”，保持一个在线的大屏。底层可加名为 `GameBlur` 的模糊滤镜，初始关闭。
-- 在 OBS 的 WebSocket 服务器设置启用 v5。默认 `obs.use_local_config=true`、`obs.url=ws://127.0.0.1:4455`、`obs.password` 为空。三项同时满足时，每次连接都从 `%APPDATA%\obs-studio\plugin_config\obs-websocket\config.json` 读取实际端口及认证信息。凭据仅在本机 Go 进程内用于回环连接，不回填到表单、游戏配置、日志或网页。配置不可用时尝试默认地址。不会替你开启 OBS 服务器或改动 OBS 文件。
+- 在当前节目场景的顶层放一个浏览器源和一个视频输入。Windows 用 Spout2 Capture 接收 VirtualDJ，macOS 用 OBS 自带的 Syphon Client 接收 [VDJSyphon](../docs/macos.md) 或 vdjsyphon4arm。服务按 OBS 的输入类型识别，忽略旧配置中的 `scene_name`、`source_name` 和 `screen_source_name`。来源缺失或不唯一时暂停控制，恢复唯一后自动接管。请勿放入组或嵌套场景。
+- 浏览器源打开上表的本机 `/screen` 网址，保持透明，建议关闭“不可见时关闭源”。服务会让它铺满画布并置于视频输入上方。浏览器宽高比与基础画布不同时会自动更新视口尺寸，保留网址和 CSS。视频输入可加名为 `GameBlur` 的模糊滤镜，初始关闭。
+- 在 OBS 的 WebSocket 服务器设置启用 v5。默认 `obs.use_local_config=true`、`obs.url=ws://127.0.0.1:4455`、`obs.password` 为空。三项同时满足时，每次连接都读取 `obs-studio/plugin_config/obs-websocket/config.json` 中的端口及认证。Windows 从 `%APPDATA%` 目录读取，macOS 从 `~/Library/Application Support` 读取。凭据只在本机 Go 进程内用于回环连接，不回填到表单、配置、日志或网页。
 - 便携版、命令行覆盖或自定义 OBS 地址请取消“自动读本机端口和认证”，手填地址与认证。手填的内容会保存到游戏配置文件，请妥善保管。使用其他地址或已手填密码时，服务不会把本机 OBS 凭据传给该地址。代码直连 OBS，不读取系统代理。缺少滤镜时照常运行，要求模糊的区域会用网页遮罩补暗。
-- 在 VirtualDJ 齿轮设置中点 **游戏服务设置 → 从 OBS 读取**。它勾选本机认证，读取 OBS 上次保存的节目场景，尝试识别当前场景中唯一的 Spout 源、模糊滤镜和网址以 `/screen` 结尾的浏览器源。未找到或有多个候选时保留该项原值。先核对名称再点 **保存并重启后端**。正在编辑但尚未写入磁盘的 OBS 场景、分组或嵌套场景中的源可能要手动填写。
-- 每次收到 `Identified`，包括断线重连，Hub 检查是否已有 `screen` 连接。仅当没有连接、`auto_refresh_screen` 为真且源名非空时，才发 `PressInputPropertiesButton`，属性 `refreshnocache`。这样先打开 OBS 出现的错误页也能恢复。任何在线的 `/screen` 预览页都会阻止自动刷新。需要强制刷新时，在“调试与维护”点“手动刷新 OBS 大屏源”。找不到浏览器源时仅记录一次日志。
-- `GetSceneItemId` 在重连时重新查询，成功后重放最新布局。目标变化时从当前帧开始新的 `easeOutCubic` 补间，默认 300 ms、60 Hz，锚点 `alignment=5` 与 `boundsAlignment=0`。连续变化会抢占前一次动画。浏览器源始终铺满画布，只有下层 VJ 输入跟随槽位移动。
+- 服务每 750 ms 读取当前节目场景、基础画布、来源变换和可见性，仅修正偏差。改名、重建来源、切换场景或改变分辨率后会重新识别。控台的 OBS 指示灯在回读确认对齐后点亮。Windows 齿轮中的“从 OBS 读取”仅用于查看上次保存的快照、启用本机认证和导入可选滤镜。
+- 首次识别和重新绑定时，如果 `auto_refresh_screen` 开启且没有在线的 `screen` 连接，服务自动刷新浏览器源。已连接的普通预览页也计入在线大屏。需要强制刷新时在“调试与维护”点“手动刷新 OBS 大屏源”。
+- 游戏使用 1920 × 1080 逻辑坐标，服务按实际基础画布等比居中换算，与编码输出分辨率无关。槽位变化时默认用 300 ms、60 Hz 的 `easeOutCubic` 补间，允许中途切换。待机或正常退出时恢复全画布视频。停用自动控制可将 `obs.enabled` 设为 `false` 并重启后端。
 
 ### 与 VdjGameBridge 整合
 
@@ -58,9 +58,12 @@ Go 单文件互动游戏服务，可在 Linux、macOS 和 Windows 上开发。Vi
 
 - `STANDBY` 下无活跃玩家。手机可直接开单人局，另一台在线或已准备都不会阻塞。手机双人开局需要两人在线且均点“准备”，再次点击取消。`room.allow_player_start=false` 可将开局权收归场控。
 - `PLAYING` 下场控自动单人优先 P1，只有 P2 在线时选 P2。手机启动则由发起者参战。双人局固定为 P1 和 P2。空闲手机仅显示参战者分数与歌牌。服务端只处理活跃玩家的游戏消息，初始 `claim_seq=0`，共享种子为 uint32。
-- 同槽位新连接会关闭旧页，旧页收到 4001 后停止抢连。新页补齐房间、演出、曲目、目录、OBS 状态和最近快照。普通掉线使用指数退避重连。活跃玩家断开或没有心跳达 5000 ms 自动结束或判负，空闲玩家下线不影响单人局。
+- P1、P2 独立接管。最后主动打开或刷新该槽位并成功验证的页面获得控制权。每次加载都会生成新的页面标识，自动重连只能恢复原有控制权。旧页即使断网时错过接管通知，重连也会收到 4001 并停止重试。
+- 玩家不操作或掉线时保留本局及最后一次确认的快照。心跳超时只清理失联连接并更新在线状态，不判负、不结算、不触发 KO。场控可随时回到待机。游戏自身的倒计时和正常结算规则仍然生效。
 - `RESULT` 保留大屏终局画面。单人只显示分数、存活时间和新纪录。双人首个 KO 后等待 200 ms，窗口内双方均 KO 判平局，否则另一方获胜。默认 8000 ms 后卸载游戏，清准备状态，恢复待机全屏和默认槽位。
-- 配置、`show_state.json` 与 `records.json` 均相对 EXE。配置缺失时使用 [默认模板](config.example.json)。后两者以同目录临时文件写入、同步、关闭和重命名保存。每个游戏按单人最高分留纪录，同分取更长存活时间。离线结束不刷新纪录。纪录跨重启保留，下一场前由场控确认清除。
+- 配置、`show_state.json` 与 `records.json` 均相对 EXE。配置缺失时使用 [默认模板](config.example.json)。后两者以同目录临时文件写入、同步、关闭和重命名保存。每个游戏按单人最高分留纪录，同分取更长存活时间。纪录跨重启保留，下一场前由场控确认清除。未结算的对局和页面控制权只保留到服务重启。
+
+单独打开 [大屏视觉预览](http://127.0.0.1:8080/screen?demo=1) 可以查看示例歌牌、公告和底图。此页不连接房间。OBS 正式浏览器源请使用不带参数的 `/screen`，并关闭控台里的脱机预览底图。
 
 ## 外部双页游戏包（纯 1P / 1P~2P）与 `data-slot` 占位开发指南
 
@@ -266,7 +269,7 @@ mkdir -p dist/windows-amd64
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags="-s -w" -o dist/windows-amd64/game_server.exe ./cmd/game_server
 ~~~
 
-单文件已嵌入页面和内置游戏。需要外部示例时一并复制 `custom/game/sample_tap/`。本机 OBS 自动认证与场景导入针对 Windows 常规安装。其他系统联调 OBS 可手动设置 `obs.use_local_config=false`、`obs.url` 和认证。Windows 安装、插件宿主、真实 Spout 和防火墙验收需回到演出机或 Windows 测试机，详见[主工程](../README.md)。
+单文件已嵌入页面和内置游戏。需要外部游戏时一并复制对应的 `custom/game/` 子目录。Windows 和 macOS 常规安装都支持本机 OBS 自动认证与场景接管。Windows 安装、插件宿主、真实 Spout 和防火墙验收需回到演出机或 Windows 测试机，详见[主工程](../README.md)。
 
 ### Windows x64
 

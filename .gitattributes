@@ -6,3 +6,4 @@
 *.template text eol=crlf
 *.py text eol=lf
 *.sh text eol=lf
+VdjArcadeCore/scripts/game_files.txt text eol=lf

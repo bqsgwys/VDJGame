@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>ANISO-DRIVE SP · 星糖连消</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="/shared/game_sdk.js"></script>
+</head>
+<body class="stage">
+  <main>
+    <aside>
+      <header>
+        <div id="logo" aria-label="ANISO-DRIVE SP"></div>
+        <div id="clock"><span>北京时间</span><time></time></div>
+      </header>
+      <div id="track" data-slot="track" data-custom="true" hidden>
+        <div class="row"><b>▶ NOW PLAYING</b><em id="tempo"></em></div>
+        <div id="title" class="roll"></div><div id="artist" class="roll"></div>
+      </div>
+      <div id="intro"><b>★ ANISO-MATCH</b><h1>星糖连消</h1><em>连锁爆破版</em></div>
+      <div id="dj" data-slot="dj" data-custom="true" hidden>
+        <b>DJ</b><div id="name" class="roll"></div><span>✦</span>
+      </div>
+      <div id="guide">
+        <canvas aria-label="小炸弹"></canvas>周围九格
+        <canvas aria-label="十字炸弹"></canvas>整行整列
+        <canvas aria-label="彩虹糖"></canvas>同色全消
+      </div>
+      <section>
+        <canvas id="board" width="480" height="800" aria-label="星糖连消棋盘"></canvas>
+        <div id="side">
+          <div id="player"></div>
+          <div id="mascot">
+            <canvas id="cheer" width="320" height="630" aria-hidden="true"></canvas>
+            <div id="combo">× 1</div>
+          </div>
+          <small>SCORE</small><strong id="score">000000</strong>
+        </div>
+      </section>
+    </aside>
+    <article data-slot="vj" data-fit="outer">
+      <div data-slot="notice" data-variant="pill" data-align="center"></div>
+      <div id="party" hidden></div>
+    </article>
+  </main>
+  <script type="module" src="screen.js"></script>
+</body></html>

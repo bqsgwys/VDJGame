@@ -33,16 +33,17 @@ fi
 out="dist/$target"
 exe=game_server
 if [ "$GOOS" = windows ]; then exe=game_server.exe; fi
-sample=custom/game/sample_tap
-mkdir -p "$out/$sample/assets" "$out/custom/web"
+mkdir -p "$out/custom/web"
 echo "Building $GOOS/$GOARCH"
 go build -ldflags="-s -w" -o "$out/$exe" ./cmd/game_server
 cp config.example.json "$out/config.example.json"
 if [ ! -e "$out/config.json" ]; then
     cp config.example.json "$out/config.json"
 fi
-cp "$sample/game.json" "$sample/play.html" "$sample/screen.html" "$out/$sample/"
-cp "$sample/assets/badge.svg" "$out/$sample/assets/"
+while IFS= read -r file; do
+    mkdir -p "$out/custom/game/${file%/*}"
+    cp "custom/game/$file" "$out/custom/game/$file"
+done < scripts/game_files.txt
 if [ "$GOOS" = windows ]; then
     cp scripts/allow_firewall.bat scripts/remove_firewall.bat "$out/"
 fi

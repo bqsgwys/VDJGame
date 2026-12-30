@@ -3,14 +3,24 @@ package obs
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"vdjarcade/internal/config"
 )
 
-func TestLocalOBSIsolationAndRefresh(t *testing.T) {
+func testConfigRoot(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
+	if runtime.GOOS == "darwin" {
+		t.Setenv("HOME", dir)
+		return filepath.Join(dir, "Library", "Application Support")
+	}
 	t.Setenv("APPDATA", dir)
+	return dir
+}
+func TestLocalOBSIsolationAndRefresh(t *testing.T) {
+	dir := testConfigRoot(t)
 	c := config.Default().OBS
 	if localEndpoint(c) != c {
 		t.Fatal("missing config changed defaults")

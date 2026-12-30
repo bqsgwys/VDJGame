@@ -6,15 +6,42 @@
 body{margin:0;color:#f4f7ff;font-family:"Segoe UI",system-ui,sans-serif;overflow:hidden}
 .stage{height:100vh;display:grid;padding:34px 46px;gap:24px;grid-template-rows:124px 1fr;grid-template-columns:580px 1fr}
 header{grid-column:1/-1;display:grid;grid-template-columns:1fr 1.35fr;gap:24px}
-.board{border:2px solid color-mix(in srgb,var(--team) 58%,transparent);background:radial-gradient(ellipse at 50% 10%,color-mix(in srgb,var(--team) 14%,transparent),transparent 55%),#10141ff5;position:relative;overflow:hidden;border-radius:32px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;--team:#76f2c6}
-.board.p2{--team:#91b8ff}
-.board:before{content:'';position:absolute;inset:0;background:radial-gradient(#ffffff25 1.4px,transparent 1.6px) 0 0/26px 26px;mask-image:linear-gradient(black,transparent 45%,black)}
-.board b{font:bold 28px Consolas,monospace;background:var(--team);color:#0c1521;border-radius:12px;letter-spacing:4px;padding:11px 22px}
-.board strong{font:bold 132px/1.2 Consolas,monospace;letter-spacing:-8px}
-.board small{color:var(--team);font:24px Consolas,monospace;letter-spacing:3px}
-.board span{font:24px Consolas,monospace;color:#a8b7cc}
-[data-slot=vj]{position:relative;min-width:0;min-height:0;outline:1px solid #ffffff25;outline-offset:4px}
-#target{display:grid;place-items:center;position:absolute;transform:translate(-50%,-50%);left:50%;top:50%;width:96px;height:96px;border-radius:50%;background:#10131cbb;box-shadow:0 0 0 12px #ffcf6244,0 0 24px #ffcf6288;border:4px solid #ffd176;color:#fff1ae;font:bold 32px Consolas,monospace;transition:left .16s,top .16s}
+.board{
+ --team:#62fff2;--edge:#2570fa;--cut:polygon(0 0,calc(100% - 40px) 0,100% 40px,100% 100%,40px 100%,0 calc(100% - 40px));
+ position:relative;isolation:isolate;clip-path:var(--cut);container-type:size;
+ display:flex;flex-direction:column;align-items:center;justify-content:center;
+ background:linear-gradient(140deg,var(--team),#363860 42%,var(--edge) 76%,var(--team));
+ font:800 32px/1 "Bahnschrift","Arial Black",sans-serif;font-variant-numeric:tabular-nums;
+}
+.board.p2{--team:#ff95e6;--edge:#9648ff;--cut:polygon(40px 0,100% 0,100% calc(100% - 40px),calc(100% - 40px) 100%,0 100%,0 40px)}
+.board:before{
+ content:"";position:absolute;inset:2px;z-index:-2;clip-path:var(--cut);
+ background:
+ radial-gradient(ellipse at 50% 116%,color-mix(in srgb,var(--edge) 68%,transparent),transparent 38%),
+ radial-gradient(ellipse at 50% -10%,color-mix(in srgb,var(--team) 30%,transparent),transparent 36%),
+ radial-gradient(ellipse at 50% 50%,color-mix(in srgb,var(--edge) 21%,transparent),transparent 68%),
+ repeating-linear-gradient(125deg,#ffffff07 0 1px,transparent 1px 13px),#080b24;
+}
+.board:after{
+ content:"";position:absolute;z-index:-1;width:86cqw;height:86cqw;border-radius:50%;
+ background:repeating-conic-gradient(from 0deg,var(--team) 0deg .65deg,transparent .65deg 3deg);
+ mask-image:radial-gradient(closest-side,transparent 93%,#000 93.5% 99%,transparent 99.5%);
+ opacity:.56;
+}
+.board b,.board span{position:absolute;display:flex;align-items:center;gap:18px;color:var(--team)}
+.board b{top:10%;font-size:58px;font-style:italic;letter-spacing:-.04em}
+.board b:before,.board b:after{content:"";background:repeating-linear-gradient(90deg,currentColor 0 7px,transparent 7px 14px);transform:skewX(-20deg);width:50px;height:22px;mask-image:linear-gradient(90deg,transparent,#000)}
+.board b:after{mask-image:linear-gradient(90deg,#000,transparent)}
+.board strong{
+ font:900 30cqw/1 "Segoe UI","Arial Black",sans-serif;letter-spacing:-.045em;transform:skewX(-8deg);
+ text-shadow:0 0 40px color-mix(in srgb,var(--edge) 85%,transparent);
+}
+.board small{position:absolute;top:calc(50% + 19cqw);font-size:5cqw;letter-spacing:.22em;color:var(--team)}
+.board span{bottom:11%;font-size:34px;letter-spacing:.05em}
+.board span:before{content:"";width:20px;height:20px;border:3px solid;border-radius:50%;background:linear-gradient(currentColor,currentColor) 50% 30%/2px 7px no-repeat,linear-gradient(35deg,transparent 42%,currentColor 43% 63%,transparent 64%) 84% 65%/8px 6px no-repeat}
+[data-slot=vj]{position:relative;min-width:0;min-height:0;outline:1px solid #929cfd77;outline-offset:4px}
+#target{display:grid;place-items:center;position:absolute;transform:translate(-50%,-50%);left:50%;top:50%;width:88px;height:88px;border-radius:50%;background:#14122ef2;box-shadow:0 0 0 10px #d3e6ff3d,0 0 32px #b081ff9e;border:3px solid #ecfaff;color:#fff;font:900 36px "Segoe UI",sans-serif;transition:left .16s,top .16s}
+#target:before{content:"";position:absolute;inset:-18px;border:4px solid transparent;border-inline-color:white;border-radius:50%}
 #beam{position:absolute;left:10%;top:54%;width:26%;height:9px;background:#fff;border-radius:20px;box-shadow:0 0 11px 4px currentColor,0 0 44px 12px currentColor;opacity:0}
 .dual{grid-template-columns:430px 1fr 430px;grid-template-rows:124px 1fr 82px}
 [data-slot=notice]{grid-column:1/-1;width:74%;justify-self:center}
@@ -39,7 +66,12 @@ sdk.onStart(p=>{
 });
 sdk.onPlayerSnapshot((slot,s)=>{
  const el=boards[active.indexOf(slot)];if(!el)return;
- el.querySelector('strong').textContent=s.score||0;
+   const score=String(s.score||0),label=el.querySelector('strong');
+   if(label.textContent!==score){
+     label.textContent=score;
+     label.style.fontSize=Math.min(30,110/score.length)+'cqw';
+     label.animate([{scale:1.13,color:'var(--team)'},{scale:1,color:'white'}],{duration:230});
+   }
  el.querySelector('span').textContent=((s.survived_ms||0)/1000).toFixed(1)+' s';
 });
 sdk.onGameEvent(e=>{
@@ -47,7 +79,7 @@ sdk.onGameEvent(e=>{
    target.textContent=e.seq;target.style.left=(10+e.x*80)+'%';target.style.top=(10+e.y*80)+'%';sdk.playSfx('tick');
  }else if(e.kind==='attack'){
    const beam=document.getElementById('beam');
-   beam.style.color=e.from==='p1'?'#76f2c6':'#91b8ff';
+   beam.style.color=e.from==='p1'?'#62fff2':'#ff95e6';
    beam.animate([{transform:'translateX(0)',opacity:0},{opacity:1,offset:.2},{opacity:1,offset:.8},{transform:'translateX(220%)',opacity:0}],{duration:430,direction:e.from==='p1'?'normal':'reverse'});
    sdk.playSfx('attack');
  }

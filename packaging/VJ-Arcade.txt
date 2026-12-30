@@ -14,11 +14,11 @@ Plugins64\AutoStart\backend\config.json 内设置 admin_pin、p1_key 和 p2_key�
 如需手机访问，首次使用前右键以管理员身份运行 allow_firewall.bat。
 该规则开放专用与公用网络 TCP 8080。停用时以管理员身份运行 remove_firewall.bat。
 
-OBS 使用 Main 场景，底层为 VDJ_Spout，上层为 Game_Screen 浏览器源。
-浏览器源设 1920 × 1080，网址 http://127.0.0.1:8080/screen 。
+OBS 节目场景顶层只需一个 Spout2 捕获源和一个浏览器源，名称任意。
+浏览器源打开 http://127.0.0.1:8080/screen ，服务按实际画布尺寸持续校正布局。
 在 OBS 开启 WebSocket v5，默认自动读取本机端口和认证，无需复制密码。
 在 VirtualDJ 的 VdjGameBridge 齿轮设置点“游戏服务设置”可修改手机口令和 OBS 参数。
-点“从 OBS 读取”可导入已保存的节目场景和能唯一确认的来源，核对后点“保存并重启后端”。
+“从 OBS 读取”可查看保存的场景快照和导入可选滤镜，自动布局无需此操作。
 访问 /admin 的“调试与维护”可注入模拟曲目或强制刷新 OBS 浏览器源。
 
 退出 VirtualDJ 后双击 uninstall.bat 可卸载。升级会保留修改过的插件和后端配置。

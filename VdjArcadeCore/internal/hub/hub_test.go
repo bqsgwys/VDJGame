@@ -21,14 +21,14 @@ import (
 )
 
 type controls struct {
-	refresh chan string
+	refresh chan struct{}
 	layouts chan obs.VjLayout
 	scripts chan string
 }
 
-func (f *controls) RefreshBrowserSource(name string) error { f.refresh <- name; return nil }
-func (f *controls) ApplyLayout(l obs.VjLayout)             { f.layouts <- l }
-func (f *controls) SendCommand(s string) error             { f.scripts <- s; return nil }
+func (f *controls) RefreshBrowserSource() error { f.refresh <- struct{}{}; return nil }
+func (f *controls) ApplyLayout(l obs.VjLayout)  { f.layouts <- l }
+func (f *controls) SendCommand(s string) error  { f.scripts <- s; return nil }
 
 type rig struct {
 	t *testing.T
@@ -55,7 +55,7 @@ func setup(t *testing.T, edit ...func(*config.Config)) *rig {
 			t.Fatal(err)
 		}
 	}
-	f := &controls{make(chan string, 16), make(chan obs.VjLayout, 16), make(chan string, 16)}
+	f := &controls{make(chan struct{}, 16), make(chan obs.VjLayout, 16), make(chan string, 16)}
 	h, err := New(dir, cfg, games.New(dir, cfg.Custom), f)
 	if err != nil {
 		t.Fatal(err)
@@ -217,12 +217,10 @@ func TestAccessAndTakeover(t *testing.T) {
 func TestOBSConditionalRefreshManualAndLayoutDedup(t *testing.T) {
 	r := setup(t)
 	a := r.connect("admin")
-	up := obs.Status{Connected: true, FilterAvailable: true}
+	up := obs.Status{Connected: true, FilterAvailable: true, BrowserRevision: 1}
 	r.OnOBS(up)
-	if name := read(t, r.controls.refresh); name != "Game_Screen" {
-		t.Fatal(name)
-	}
-	r.OnOBS(obs.Status{Connected: true})
+	read(t, r.controls.refresh)
+	r.OnOBS(obs.Status{Connected: true, BrowserRevision: 1, Synced: true})
 	quiet(t, r.controls.refresh)
 	r.OnOBS(obs.Status{})
 	r.OnOBS(up)
@@ -232,9 +230,7 @@ func TestOBSConditionalRefreshManualAndLayoutDedup(t *testing.T) {
 	r.OnOBS(up)
 	quiet(t, r.controls.refresh)
 	a.cmd("refresh_obs_screen")
-	if name := read(t, r.controls.refresh); name != "Game_Screen" {
-		t.Fatal(name)
-	}
+	read(t, r.controls.refresh)
 	l := obs.VjLayout{X: 5, Y: 40, W: 1000, H: 780, Visible: true, Fit: "outer", Dim: .2}
 	s.send("vj_layout", l)
 	s.send("vj_layout", l)
@@ -252,12 +248,17 @@ func TestOBSConditionalRefreshManualAndLayoutDedup(t *testing.T) {
 		t.Fatal(got)
 	}
 }
-func TestOBSRefreshDisabledOrEmptyName(t *testing.T) {
-	for _, edit := range []func(*config.Config){func(c *config.Config) { c.OBS.AutoRefreshScreen = false }, func(c *config.Config) { c.OBS.ScreenSourceName = "" }} {
-		r := setup(t, edit)
-		r.OnOBS(obs.Status{Connected: true})
-		quiet(t, r.controls.refresh)
-	}
+func TestOBSRefreshWaitsForDiscoveryAndIgnoresLegacyName(t *testing.T) {
+	r := setup(t, func(c *config.Config) { c.OBS.ScreenSourceName = "" })
+	r.OnOBS(obs.Status{Connected: true})
+	quiet(t, r.controls.refresh)
+	r.OnOBS(obs.Status{Connected: true, BrowserRevision: 1})
+	read(t, r.controls.refresh)
+	r.OnOBS(obs.Status{Connected: true, BrowserRevision: 2})
+	read(t, r.controls.refresh)
+	disabled := setup(t, func(c *config.Config) { c.OBS.AutoRefreshScreen = false })
+	disabled.OnOBS(obs.Status{Connected: true, BrowserRevision: 1})
+	quiet(t, disabled.controls.refresh)
 }
 func TestPureSoloIgnoresOtherPhoneAndPersistsRecord(t *testing.T) {
 	r := setup(t, func(c *config.Config) { c.Room.OfflineMS = 400; c.Room.ResultMS = 400 })
@@ -432,20 +433,92 @@ func TestDualReadyAttacksConcurrentClaimsDrawAndWinner(t *testing.T) {
 		t.Fatal(out)
 	}
 }
-func TestWatchdogDisconnectAndMissingHeartbeat(t *testing.T) {
+func TestIdleAndDisconnectedPlayersKeepTheRound(t *testing.T) {
 	for _, disconnect := range []bool{false, true} {
-		r := setup(t, func(c *config.Config) { c.Room.OfflineMS = 250 })
-		p, s := r.connect("p1"), r.connect("screen")
+		r := setup(t, func(c *config.Config) { c.Room.OfflineMS = 200 })
+		p, s := r.connect("p1&page=phone"), r.connect("screen")
 		p.send("player_start_1p", data{})
-		p.room(Playing)
+		first := p.room(Playing)
 		p.send("snapshot", data{"score": 3})
 		s.wait("snapshot")
 		if disconnect {
 			p.Close()
 		}
-		out := s.room(Result).Outcome
-		if out.Players["p1"].Reason != "offline" || out.Players["p1"].Score != 3 || out.NewRecord {
-			t.Fatal(out)
+		time.Sleep(500 * time.Millisecond)
+		quiet(t, r.controls.scripts)
+		back := r.connect("p1&page=phone&resume=1")
+		if back.initial.Phase != Playing || back.initial.Round != first.Round ||
+			back.initial.Seed != first.Seed || back.initial.Outcome != nil {
+			t.Fatal(back.initial)
+		}
+		var state Finish
+		decode(t, back.wait("snapshot"), &state)
+		if state.Score != 3 {
+			t.Fatal(state)
+		}
+		back.send("game_event", data{"kind": "finish", "score": 6})
+		if s.room(Result).Outcome.Players["p1"].Score != 6 {
+			t.Fatal("could not finish after resuming")
 		}
 	}
+}
+
+func TestOldReconnectCannotReclaimSlot(t *testing.T) {
+	r := setup(t)
+	screen, old := r.connect("screen"), r.connect("p1&page=old")
+	old.send("player_start_1p", data{})
+	old.room(Playing)
+	old.send("snapshot", data{"score": 42})
+	screen.wait("snapshot")
+	old.Close() // offline before the new device connected, missed the close code
+	newer := r.connect("p1&page=new")
+	reject := func(role string) {
+		t.Helper()
+		ws, _, err := (&websocket.Dialer{Proxy: nil}).Dial(r.url+role, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer ws.Close()
+		ws.SetReadDeadline(time.Now().Add(time.Second))
+		if _, _, err := ws.ReadMessage(); !websocket.IsCloseError(err, 4001) {
+			t.Fatalf("stale page %s: %v", role, err)
+		}
+	}
+	reject("p1&page=old&resume=1")
+	reject("p1")
+	newer.send("snapshot", data{"score": 55})
+	var latest Finish
+	decode(t, screen.wait("snapshot"), &latest)
+	if latest.Score != 55 {
+		t.Fatal(latest)
+	}
+	newer.Close()
+	reject("p1&page=old&resume=1")
+	back := r.connect("p1&page=new&resume=1")
+	decode(t, back.wait("snapshot"), &latest)
+	if latest.Score != 55 {
+		t.Fatal(latest)
+	}
+	refreshed := r.connect("p1&page=refresh")
+	refreshed.send("game_event", data{"kind": "finish", "score": 70})
+	if screen.room(Result).Outcome.Players["p1"].Score != 70 {
+		t.Fatal("manual refresh should take control")
+	}
+}
+
+func TestDuoDoesNotAwardIdleWin(t *testing.T) {
+	r := setup(t, func(c *config.Config) { c.Room.OfflineMS = 200 })
+	admin := r.connect("admin")
+	p, q := r.connect("p1&page=one"), r.connect("p2&page=two")
+	admin.cmd("start_2p")
+	first := p.room(Playing)
+	q.Close()
+	time.Sleep(500 * time.Millisecond)
+	quiet(t, r.controls.scripts)
+	q = r.connect("p2&page=two&resume=1")
+	if q.initial.Phase != Playing || q.initial.Round != first.Round || q.initial.Outcome != nil {
+		t.Fatal(q.initial)
+	}
+	admin.cmd("standby")
+	q.room(Standby)
 }

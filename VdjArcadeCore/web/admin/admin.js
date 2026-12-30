@@ -20,7 +20,10 @@
    }));
    for(const [id,mode] of [['start1','1p'],['start2','2p'],['player','1p']])$(id).disabled=!connected||!game.supported_modes.includes(mode);
  }
- net.on('connected',on=>{connected=on;if(!on)for(const id of ['p1','p2','vdj','obs'])led(id,false);render()});
+ net.on('connected',on=>{connected=on;if(!on){
+   for(const id of ['p1','p2','vdj','obs'])led(id,false);
+   $('obsState').textContent='离线';
+ }render()});
  net.on('room_state',r=>{room=r;render()});
  net.on('games_reloaded',catalog=>{
    games=catalog.games;
@@ -32,7 +35,11 @@
    if(!catalog.warnings.length)$('warnings').textContent='无告警';
    render();
  });
- net.on('obs_status',s=>led('obs',s.connected));
+ net.on('obs_status',s=>{
+   led('obs',s.connected&&s.synced);
+   $('obsState').textContent=!s.connected?'离线':s.synced?'已对齐':'已连接，等待对齐';
+   if(s.connected&&!s.synced)$('obs').title='已连接，正在核对节目场景中的浏览器源和 Spout / Syphon 源';
+ });
  net.on('vj_layout',l=>$('layout').textContent=JSON.stringify(l,(key,v)=>typeof v==='number'?Number(v.toFixed(2)):v,2));
  net.on('vdj_track',data=>{
    led('vdj',data.online);

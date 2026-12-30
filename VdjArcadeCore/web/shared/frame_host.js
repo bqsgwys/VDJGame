@@ -50,10 +50,19 @@
       net.send(type,data,room.round);
     }
   });
+  net.on('connected',online=>{
+    if(screen||online)return;
+    // Drop the offline simulator before accepting input on a replacement
+    // socket. Only the server's last accepted state may seed a new frame.
+    post('reset',{});
+    ready=false;mounted='';room=track=show=null;snapshots={};
+    frame.hidden=true;frame.src='about:blank';
+  });
   net.on('room_state',(r,packet)=>{
     // Both timestamps originate on the server. Phone clocks may differ by minutes.
     roundStart=performance.now()-Math.max(0,packet.ts-r.started_at);
     if(room?.round!==r.round||room.seed!==r.seed||r.phase==='STANDBY')snapshots={};
+    if(!screen&&r.resume_snapshot)snapshots[role]=r.resume_snapshot;
     const previous=room;room=r;
     mount();
     fire('room',r,previous);

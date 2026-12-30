@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="/shared/common.css"><link rel="stylesheet" href="/screen/screen.css">
 </head><body>
 <main id="stage">
-  <div id="preview"><div>VJ<span>PREVIEW</span></div></div>
+  <div id="preview" aria-hidden="true"><canvas width="1920" height="1080"></canvas></div>
   <div id="dim"></div>
   <iframe title="游戏转播" id="game" sandbox="allow-scripts" src="about:blank" hidden></iframe>
   <div id="standby">
@@ -14,11 +14,51 @@
     <div data-slot="track" data-variant="card" data-align="right"></div>
     <div data-slot="notice" data-variant="pill" data-align="center"></div>
   </div>
-  <section class="hud" id="dj"><em>NOW ON DECK</em><strong></strong><small></small></section>
-  <section class="hud" id="track"><em></em><strong></strong><small></small><div id="progress"></div></section>
-  <section class="hud" id="notice"><strong></strong></section>
-  <section id="result" hidden><em id="tag"></em><strong></strong><span></span></section>
+  <section class="hud lower" id="dj">
+    <div class="plate">
+      <div class="meter" aria-hidden="true">
+        <svg viewBox="0 0 100 100" fill="none">
+          <path d="M6 65V30L25 11H57 M94 35V70L75 89H43" stroke="currentColor" stroke-width="1.7"/>
+          <path d="M15 69 15 33 29 19H56 M85 31V67L71 81H44" stroke="currentColor" opacity=".35" stroke-width="1"/>
+        </svg>
+        <div class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="copy">
+        <div class="meta"><i class="light"></i>ON DECK<i class="hash"></i></div>
+        <div class="line"><strong></strong></div>
+        <div class="line"><small></small></div>
+      </div>
+    </div>
+  </section>
+  <section class="hud lower" id="track">
+    <div class="plate">
+      <div class="copy">
+        <div class="meta"><i class="playmark"></i>NOW PLAYING<i class="slash"></i><em></em></div>
+        <div class="line"><strong></strong></div>
+        <div class="line"><small></small></div>
+      </div>
+      <div class="disc" aria-hidden="true">
+        <div class="vinyl"></div>
+        <svg viewBox="0 0 100 100" fill="none" stroke-width="3.5">
+          <circle cx="50" cy="50" r="47" stroke="#ffffff30"/>
+          <circle id="progress" cx="50" cy="50" r="47" pathLength="1" stroke="currentColor" stroke-linecap="round" stroke-dasharray="1" stroke-dashoffset="1"/>
+        </svg>
+      </div>
+    </div>
+  </section>
+  <section class="hud" id="notice">
+    <div class="bulletin"><i></i><div class="line"><strong></strong></div><i></i></div>
+  </section>
+  <section id="result" hidden>
+    <div class="award">
+      <svg class="crown" viewBox="0 0 128 68" aria-hidden="true">
+        <path fill="currentColor" d="m64 2 21 28 36-16-19 38H26L7 14l36 16zM29 57h70l-4 8H33z"/>
+        <path fill="#110d29" d="m64 17 10 13-10 14-10-14z"/>
+      </svg>
+      <em id="tag"></em><strong></strong><span></span>
+    </div>
+  </section>
 </main>
 <script src="/shared/ws_client.js"></script><script src="/shared/frame_host.js"></script>
-<script src="/shared/sfx.js"></script><script src="/screen/screen.js"></script>
+<script src="/shared/sfx.js"></script><script src="/screen/preview.js"></script><script src="/screen/screen.js"></script>
 </body></html>

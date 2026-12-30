@@ -1,0 +1,113 @@
+* { box-sizing:border-box; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; overscroll-behavior:none }
+[hidden] { display:none!important }
+body { margin:0; overflow:hidden; color:#092552; font-family:"Segoe UI","Microsoft YaHei",sans-serif }
+h1,p { margin:0 }
+main { container-type:inline-size }
+#board { display:block; background:#0a2152; cursor:pointer }
+#mascot { position:relative; overflow:hidden; background:linear-gradient(155deg,#1678cc,#17c7f0 42%,#a6f9ff 73%) }
+#mascot:before { content:""; position:absolute; inset:0; background:radial-gradient(#ffffff60 12%,transparent 14%) 0 0 / 10px 10px; mask-image:linear-gradient(25deg,transparent 32%,#000) }
+#cheer { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
+#score { display:block; font:bold italic calc(var(--score-size) * 6 / var(--digits,6))/1 Consolas,monospace; letter-spacing:-.05em }
+#player { font-weight:900; font-style:italic }
+b { display:inline-block; background:#ffd128; transform:skew(-8deg); font-family:Arial,sans-serif; font-style:italic }
+
+/* Phone: leave room for the entire 6 x 10 board and the finish control. */
+.phone {
+  --safe: max(8px,env(safe-area-inset-bottom));
+  height:100vh; height:100dvh; padding:max(6px,env(safe-area-inset-top)) 0 var(--safe);
+  display:grid; place-items:center;
+  background: radial-gradient(circle at 110% 90%,#46dcff,transparent 52%),
+              linear-gradient(145deg,#fffdf5 34%,#c4f9ff 78%);
+}
+.phone:before,aside:before {
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:radial-gradient(#0ab2eb66 16%,transparent 19%) 0 0 / 10px 10px;
+  mask-image:linear-gradient(145deg,transparent 34%,#000);
+}
+.phone main {
+  width:min(100%,calc((100vh - 94px)*.52),580px);
+  width:min(100%,calc((100dvh - 80px - var(--safe) - max(6px,env(safe-area-inset-top)))*.52),580px);
+  position:relative;
+}
+.phone header { position:relative; height:32cqw; margin:0 4cqw; isolation:isolate }
+.phone .title { display:flex; align-items:center; gap:2.6cqw; height:12.4cqw; padding-left:1cqw }
+.phone h1 { font-size:7.5cqw; font-weight:1000; letter-spacing:-.04em; transform:skew(-8deg) }
+.phone #player { font-size:4.6cqw; padding:.65cqw 2cqw; border-radius:1cqw; box-shadow:0 .7cqw #ee9012 }
+.phone #stats { display:flex; align-items:center; gap:5cqw; margin-top:1cqw; padding-left:.8cqw }
+.phone small { display:block; font:900 italic 3.2cqw/1.25 Arial; color:#136eb0; letter-spacing:.12em; padding-left:.5cqw }
+.phone #score { --score-size:10.4cqw }
+.phone #combo { display:block; font:bold italic 9cqw/1.16 Arial; color:#146ab5 }
+.phone #combo.hot { color:#ef5978 }
+.phone #mascot { position:absolute; width:30cqw; height:31cqw; bottom:-.5cqw; right:0; border-radius:55% 55% 0 0; z-index:-1; box-shadow:0 0 0 1cqw #fff }
+.phone #mascot:before { background-size:1.9cqw 1.9cqw }
+.phone #cheer { top:-16%; height:142% }
+.phone #board {
+  width:94cqw; height:auto; aspect-ratio:3/5; margin:auto; position:relative;
+  border-radius:4cqw; box-shadow:0 0 0 .85cqw #123871,0 0 0 1.3cqw #fff,0 2cqw 0 .6cqw #0782bc,0 3cqw 6cqw #0b65964a;
+}
+.phone footer { display:flex; justify-content:space-between; align-items:center; margin:0 3cqw; gap:2cqw; padding-top:max(14px,4.5cqw) }
+.phone p { font-size:clamp(11px,3.6cqw,18px); line-height:1.6; font-weight:700; color:#174870 }
+.phone button {
+  display:flex; gap:6px; justify-content:center; align-items:center; cursor:pointer;
+  min-height:48px; padding:0 3cqw; border:none; background:#0c3168; border-radius:12px;
+  color:white; font:700 clamp(14px,4.2cqw,21px) "Microsoft YaHei",sans-serif; box-shadow:0 4px #071f4b;
+}
+.phone button:active { transform:translateY(2px); box-shadow:0 2px #071f4b }
+.phone button svg { color:#ffda35 }
+.phone button:disabled { opacity:.7 }
+@media (min-aspect-ratio:4/5) {
+  .phone main { width:min(92vw,calc((100dvh - 24px - var(--safe))*1.5),960px); display:grid; grid-template-columns:1fr 37%; align-items:center; column-gap:4% }
+  .phone header { margin:0; align-self:end; height:25cqw }
+  .phone .title { height:10cqw }
+  .phone h1 { font-size:5cqw }
+  .phone #player { font-size:3cqw }
+  .phone #mascot { width:20cqw; height:23cqw; border-radius:4cqw }
+  .phone #stats { gap:3cqw }
+  .phone #score { --score-size:6cqw }
+  .phone #combo { font-size:5cqw }
+  .phone small { font-size:2cqw }
+  .phone #board { width:100%; grid-column:2; grid-row:1/3; border-radius:1.6cqw; box-shadow:0 0 0 .4cqw #123871,0 0 0 .6cqw white,0 1cqw #0782bc }
+  .phone footer { align-self:start; margin:0 2cqw 0 0; padding:0; flex-wrap:wrap }
+  .phone p { font-size:clamp(11px,2.2cqw,18px) }
+  .phone button { font-size:clamp(14px,2.8cqw,21px); padding:0 2cqw }
+}
+
+/* Broadcast: the entire right pane is a transparent OBS video slot. */
+.stage main { position:absolute; inset:0; margin:auto; aspect-ratio:16/9; width:min(100vw,177.77778vh); display:flex; overflow:hidden; cursor:none }
+aside { width:32%; padding:0 1.44cqw; background:radial-gradient(circle at 110% 88%,#77ecff 0%,transparent 46%),linear-gradient(150deg,#fffdf7 52%,#c8fcff); position:relative; border-right:.27cqw solid #29e3ff }
+.stage header,.row,#dj { display:flex; justify-content:space-between; align-items:center; position:relative }
+.stage header { height:6.35cqw }
+#logo { width:18.5cqw; height:5.6cqw; margin-left:-.6cqw; background:url(assets/vj.png) -1.22cqw -.47cqw / 76cqw auto }
+#clock { text-align:right; line-height:1 }
+#clock span { color:#1376ae; font-weight:800; font-size:.88cqw; letter-spacing:.23em }
+time { display:block; font:bold italic 2.07cqw Consolas,monospace }
+.row,#intro { margin:.72cqw 0 .45cqw }
+.stage b { padding:.14cqw .68cqw; font:bold italic 1.28cqw Arial; border-radius:.24cqw }
+.stage em { font:900 italic 1.35cqw Arial,"Microsoft YaHei",sans-serif; color:#1064a3 }
+.roll { position:relative; overflow:hidden; white-space:nowrap }
+.roll>span { display:inline-block; width:max-content; padding-right:.22em }
+#title,#intro h1 { font-size:3.68cqw; line-height:1.27; letter-spacing:-.045em; font-weight:1000; font-style:italic }
+#artist { font-size:2.04cqw; font-weight:700; color:#1f4b7f; line-height:1.38 }
+#dj,#guide { position:absolute; top:18.1cqw; left:1.44cqw; right:1.44cqw; padding:.56cqw .1cqw; gap:.85cqw; border-top:.12cqw solid #b1deed; font-size:1.48cqw; font-weight:800 }
+#guide { display:flex; align-items:center; justify-content:space-between; gap:.34cqw; font-size:1.16cqw }
+#guide canvas { width:2.38cqw; height:2.38cqw }
+#dj:not([hidden])+#guide { display:none }
+#dj b { background:#102e62; color:white }
+#dj>span { color:#00aada }
+#name { flex:1 }
+.stage section { position:absolute; inset:auto .63cqw 1.26cqw .82cqw; height:32.9cqw; display:flex; gap:.62cqw; align-items:stretch }
+.stage #board { width:19.37cqw; border:.3cqw solid #123871; border-radius:1.05cqw; box-shadow:0 0 0 .14cqw white,0 .32cqw #0782bc }
+#side { flex:1; display:flex; flex-direction:column; align-items:center; position:relative; min-width:0 }
+.stage #player { text-align:center; font-size:1.12cqw; letter-spacing:.06em; background:#093b78; color:#fff; border-radius:2cqw; width:100%; padding:.46cqw 0 }
+.stage #player:before { content:""; display:inline-block; width:.63cqw; height:.63cqw; background:#ffc822; border-radius:50%; margin-right:.45cqw }
+.stage #mascot { flex:1; width:100%; margin:.57cqw 0 .12cqw; border-radius:1cqw; box-shadow:0 0 0 .14cqw white,0 .24cqw 0 #088bc3 }
+.stage #combo { position:absolute; bottom:0; left:0; width:100%; font:1000 italic 2.25cqw/1.14 Arial; color:white; text-align:center; padding:.48cqw 0 .2cqw; background:#073468; clip-path:polygon(0 .48cqw,100% 0,100% 100%,0 100%); text-shadow:.1cqw .14cqw #041940 }
+.stage #combo:before { content:"COMBO"; font:bold italic .88cqw Arial; color:#79efff; margin-right:.38cqw; vertical-align:.31cqw }
+.stage #combo.hot { color:#ffe563 }
+.stage small { font:900 1cqw Arial; letter-spacing:.35em; margin:.62cqw 0 .14cqw }
+.stage #score { --score-size:2cqw; text-align:center; width:100%; color:white; background:#092e61; padding:.4cqw .2cqw; border-radius:.45cqw }
+article { position:relative; flex:1; overflow:hidden }
+[data-slot=notice] { position:absolute; top:2cqw; left:6%; width:88%; height:4.2cqw }
+#party { position:absolute; inset:0; background:#0a114686; display:grid; place-items:center; color:white; font:1000 italic 7cqw "Microsoft YaHei",sans-serif; text-shadow:0 .6cqw #17327f }
+.demo { background:#020822 }
+.demo article { background:url(assets/harbor.png) center/cover }

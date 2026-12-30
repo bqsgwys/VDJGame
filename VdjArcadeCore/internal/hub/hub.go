@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
@@ -22,7 +21,7 @@ import (
 
 type OBS interface {
 	ApplyLayout(obs.VjLayout)
-	RefreshBrowserSource(string) error
+	RefreshBrowserSource() error
 }
 type Sender interface{ SendCommand(string) error }
 type peer struct {
@@ -76,13 +75,15 @@ type Hub struct {
 	showFile, recordsFile string
 	snapshots             map[string]json.RawMessage
 	finished              map[string]Finish
-	lastSeen              map[string]time.Time
-	drawAt, resetAt       time.Time
-	closed                bool
+	// The last explicit page load owns the slot even while disconnected.
+	owners          map[string]string
+	drawAt, resetAt time.Time
+	closed          bool
 }
 
 func New(base string, c config.Config, m *games.Manager, b Sender) (*Hub, error) {
 	h := &Hub{cfg: c, catalog: m, bridge: b, peers: map[*peer]bool{}, players: map[string]*peer{},
+		owners: map[string]string{},
 		layout: obs.Full(), raw: vdj.Track{BPM: 120}, showFile: filepath.Join(base, c.Room.ShowFile), recordsFile: filepath.Join(base, c.Room.RecordsFile)}
 	var err error
 	h.show, err = store.LoadShow(h.showFile)
@@ -97,6 +98,9 @@ func New(base string, c config.Config, m *games.Manager, b Sender) (*Hub, error)
 	if len(m.List().Games) == 0 {
 		return nil, errors.New("empty game catalog")
 	}
+	// Start on the featured game when shipped. A standalone binary or a
+	// missing external package still falls back to the built-in diagnostic.
+	h.room.GameID = "aniso_match"
 	h.standby()
 	return h, nil
 }
@@ -107,10 +111,10 @@ func (h *Hub) OnOBS(status obs.Status) {
 	if h.closed {
 		return
 	}
-	connected := status.Connected && !h.status.Connected
+	discovered := status.Connected && status.BrowserRevision != 0 && status.BrowserRevision != h.status.BrowserRevision
 	h.status = status
 	h.broadcast("obs_status", status)
-	if connected && h.cfg.OBS.AutoRefreshScreen && h.cfg.OBS.ScreenSourceName != "" {
+	if discovered && h.cfg.OBS.AutoRefreshScreen {
 		for p := range h.peers {
 			if p.role == "screen" {
 				return
@@ -120,12 +124,12 @@ func (h *Hub) OnOBS(status obs.Status) {
 	}
 }
 func (h *Hub) refresh() {
-	controller, name := h.controller, h.cfg.OBS.ScreenSourceName
-	if controller == nil || name == "" {
+	controller := h.controller
+	if controller == nil {
 		return
 	}
 	go func() {
-		if err := controller.RefreshBrowserSource(name); err != nil {
+		if err := controller.RefreshBrowserSource(); err != nil {
 			log.Printf("OBS refresh: %v", err)
 		}
 	}()
@@ -195,8 +199,9 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}
 	ws.SetReadLimit(128 << 10)
 	p := &peer{role: role, ws: ws, out: make(chan []byte, 96), done: make(chan struct{}), last: time.Now()}
-	if !h.join(p) {
-		p.close(1001)
+	query := r.URL.Query()
+	if code := h.join(p, query.Get("page"), query.Has("resume")); code != 0 {
+		p.close(code)
 		return
 	}
 	defer h.leave(p)
@@ -209,29 +214,40 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 		h.receive(p, msg)
 	}
 }
-func (h *Hub) join(p *peer) bool {
+func (h *Hub) join(p *peer, page string, resume bool) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
-		return false
+		return 1001
 	}
-	h.peers[p] = true
+	var initial any = h.room
 	if p.role == "p1" || p.role == "p2" {
+		// A reconnect that missed the original close frame must never
+		// displace a newer phone. Old clients have no page identifier.
+		owner := h.owners[p.role]
+		if len(page) > 64 || (resume && (page == "" || page != owner)) || (page == "" && owner != "") {
+			return 4001
+		}
+		h.owners[p.role] = page
 		if old := h.players[p.role]; old != nil {
 			delete(h.peers, old)
 			go old.close(4001)
 		}
 		h.players[p.role] = p
 		h.room.Online[p.role] = true
-		if slices.Contains(h.room.Active, p.role) {
-			h.lastSeen[p.role] = p.last
-		}
+		// Include the current player's snapshot before its iframe can start.
+		// The usual snapshot messages still serve screens and spectators.
+		initial = struct {
+			RoomState
+			Resume json.RawMessage `json:"resume_snapshot,omitempty"`
+		}{h.room, h.snapshots[p.role]}
 	}
+	h.peers[p] = true
 	for _, v := range []struct {
 		kind  string
 		value any
 	}{
-		{"room_state", h.room}, {"show_state", h.show}, {"vdj_track", h.track()},
+		{"room_state", initial}, {"show_state", h.show}, {"vdj_track", h.track()},
 		{"obs_status", h.status}, {"vj_layout", h.layout}, {"games_reloaded", h.catalog.List()},
 	} {
 		h.send(p, wire(v.kind, "server", v.value, h.room.Round))
@@ -246,7 +262,7 @@ func (h *Hub) join(p *peer) bool {
 			}
 		}
 	}
-	return true
+	return 0
 }
 func (h *Hub) leave(p *peer) {
 	h.mu.Lock()
@@ -256,9 +272,6 @@ func (h *Hub) leave(p *peer) {
 			delete(h.players, p.role)
 			h.room.Online[p.role] = false
 			h.room.Ready[p.role] = false
-			if slices.Contains(h.room.Active, p.role) {
-				h.lastSeen[p.role] = time.Now()
-			}
 			if !h.closed {
 				h.broadcastRoom()
 			}
@@ -275,9 +288,6 @@ func (h *Hub) receive(p *peer, msg Message) {
 	}
 	now := time.Now()
 	p.last = now
-	if slices.Contains(h.room.Active, p.role) {
-		h.lastSeen[p.role] = now
-	}
 	if msg.Type == "heartbeat" {
 		return
 	}
@@ -347,20 +357,8 @@ func (h *Hub) tick(now time.Time) {
 		}
 	}
 	if h.room.Phase == Playing {
-		for _, slot := range h.room.Active {
-			if _, done := h.finished[slot]; done {
-				continue
-			}
-			if now.Sub(h.lastSeen[slot]) >= timeout {
-				f := h.lastScore(slot)
-				f.Reason = "offline"
-				h.finish(slot, f, now)
-				if h.room.Phase != Playing {
-					break
-				}
-			}
-		}
-		if h.room.Phase == Playing && !h.drawAt.IsZero() && !now.Before(h.drawAt) {
+		// Only a real finish event starts the two-player draw window.
+		if !h.drawAt.IsZero() && !now.Before(h.drawAt) {
 			h.settle(false, now)
 		}
 	} else if h.room.Phase == Result && !now.Before(h.resetAt) {

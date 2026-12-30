@@ -34,7 +34,6 @@ func (h *Hub) standby() {
 	h.room.Target = nil
 	h.snapshots = nil
 	h.finished = nil
-	h.lastSeen = nil
 	h.drawAt = time.Time{}
 	h.resetAt = time.Time{}
 	h.apply(obs.Full())
@@ -75,10 +74,6 @@ func (h *Hub) start(p *peer, mode, slot string) {
 	h.room.Outcome = nil
 	h.drawAt = time.Time{}
 	h.resetAt = time.Time{}
-	h.lastSeen = map[string]time.Time{}
-	for _, slot := range players {
-		h.lastSeen[slot] = now
-	}
 	h.snapshots = map[string]json.RawMessage{}
 	h.finished = map[string]Finish{}
 	h.broadcastRoom()

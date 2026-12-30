@@ -10,7 +10,7 @@ import (
 func TestDefaultsExampleOverridesAndValidation(t *testing.T) {
 	dir := t.TempDir()
 	c, err := Load(dir)
-	if err != nil || c != Default() || !c.OBS.AutoRefreshScreen || c.OBS.ScreenSourceName != "Game_Screen" {
+	if err != nil || c != Default() || !c.OBS.AutoRefreshScreen || c.OBS.ScreenSourceName != "" || c.OBS.Scene != "" || c.OBS.Source != "" {
 		t.Fatal("invalid defaults", err)
 	}
 	body, err := os.ReadFile("../../config.example.json")

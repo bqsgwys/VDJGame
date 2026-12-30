@@ -22,13 +22,13 @@ sh VdjArcadeCore/scripts/build.sh native
 
 ## 配置和联调
 
-配置文件在 VdjArcadeCore/dist/native/config.json。启动前设置以下字段。改配置后重启游戏服务。
+源码构建时，配置文件在 `VdjArcadeCore/dist/native/config.json`。也可直接解压 [Apple 芯片 Mac 游戏服务](../releases/VdjArcadeCore-macOS-arm64.tar.gz)，其中包含服务和游戏，两个 VirtualDJ 插件仍需在 Mac 上单独构建。首次安装时将服务旁的 `config.example.json` 复制为 `config.json`。升级请保留已有配置。改配置后重启游戏服务。
 
 - 手机使用同一 Wi-Fi。设置 http.listen 为 0.0.0.0:8080，http.lan_interface 为 Wi-Fi 接口（如 en0），为 admin_pin、p1_key 和 p2_key 填写不同的随机访问码。在此模式下，只允许本机和所选接口的直连 IPv4 子网访问。大屏只在本机连接。访问码通过明文 HTTP 传输，现场请用受信任的专用网络。
 - OBS 打开 WebSocket 服务器并保持认证，默认端口 4455。obs.enabled 与 obs.use_local_config 设为 true，保持默认回环 URL 和空 password。程序会从 macOS 的 OBS 配置目录读取本机认证。
-- OBS 场景底层建立 Syphon 客户端，选择 VirtualDJ 的 VDJGame Master。上层建立透明浏览器源，地址为 http://127.0.0.1:8080/screen ，使用 1920×1080 或等比例尺寸，按比例居中适配画布。关闭隐藏时卸载。
-- obs.scene_name、obs.source_name、obs.screen_source_name 分别填写场景、Syphon 来源、浏览器来源的实际名称。obs.canvas_width 和 obs.canvas_height 使用 OBS 的基础画布尺寸，两项都省略时按 1920×1080 处理。没有模糊滤镜时把 obs.filter_name 设为空。
-- 运行 VdjArcadeCore/dist/native/game_server，打开 http://127.0.0.1:8080/admin ，确认 VDJ、OBS 指示灯和游戏目录。手机访问主机局域网 IP 的 /play/p1、/play/p2 或 /admin。
+- 在 OBS 当前节目场景的顶层建立一个 Syphon 客户端，选择 VirtualDJ 的 VDJGame Master。再建立一个透明浏览器源，地址为 http://127.0.0.1:8080/screen ，关闭隐藏时卸载。来源可任意命名。
+- 游戏服务每 750 ms 按输入类型识别来源并读取实际基础画布，自动校正位置、层级及可见性。旧版的 `obs.scene_name`、`obs.source_name`、`obs.screen_source_name`、`obs.canvas_width` 和 `obs.canvas_height` 不再参与布局。来源缺失或不唯一时等待恢复。没有模糊滤镜时可把 `obs.filter_name` 设为空。
+- 在服务目录运行 `./game_server`，打开 http://127.0.0.1:8080/admin ，确认 VDJ、OBS 指示灯和游戏目录。手机访问主机局域网 IP 的 /play/p1、/play/p2 或 /admin。
 
 ## 无独立视频窗口的 1080p 输出
 

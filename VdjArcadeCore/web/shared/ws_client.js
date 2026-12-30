@@ -1,6 +1,11 @@
 (() => {
   const sinks = new Map();
   const role = location.pathname.split('/').pop();
+  // Per document, never shared by storage or copied to a QR link. A deliberate
+  // reload creates a new owner. A retry of this document only resumes its own slot.
+  const page = role==='p1'||role==='p2'
+    ? Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('')
+    : '';
   const params = new URLSearchParams(location.search);
   const field = role === 'admin' ? 'pin' : 'key';
   let key = params.get(field) || params.get('key') || sessionStorage.getItem('arc-'+role) || '';
@@ -40,16 +45,21 @@
     }
     dlg.showModal();
   }
-  function connect() {
+  function connect(resume=false) {
     if (superseded) return;
     const url = new URL('/ws',location.href);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     url.searchParams.set('role',role);
+    if(page){
+      url.searchParams.set('page',page);
+      if(resume)url.searchParams.set('resume','1');
+    }
     if (key) url.searchParams.set(field,key);
     const client = ws = new WebSocket(url);
     let joined=false;
     client.onopen=()=>{tries=0;emit('connected',true)};
     client.onmessage=ev=>{
+      if(client!==ws)return;
       const packet = JSON.parse(ev.data);
       if (packet.type==='room_state'&&!joined) {
         joined=true;
@@ -76,7 +86,7 @@
           if(r.status===403){askKey();return}
         } catch {}
       }
-      setTimeout(connect,Math.min(8000,350*(2**Math.min(tries++,5)))+Math.random()*150);
+      setTimeout(()=>{if(client===ws)connect(true)},Math.min(8000,350*(2**Math.min(tries++,5)))+Math.random()*150);
     };
   }
   const api=window.ArcadeSocket={

@@ -131,10 +131,10 @@ if ($Arcade) {
         Copy-Item -LiteralPath (Join-Path $runtime $name) -Destination $backend
     }
     Copy-Item -LiteralPath (Join-Path $runtime 'config.example.json') -Destination (Join-Path $backend 'config.json')
-    $sample = Join-Path $backend 'custom\game\sample_tap'
-    $null = [IO.Directory]::CreateDirectory((Join-Path $sample 'assets'))
-    foreach ($name in 'game.json','play.html','screen.html','assets\badge.svg') {
-        Copy-Item -LiteralPath (Join-Path $runtime "custom\game\sample_tap\$name") -Destination (Join-Path $sample $name)
+    foreach ($name in Get-Content -LiteralPath (Join-Path $core 'scripts\game_files.txt')) {
+        $target = Join-Path $backend "custom\game\$name"
+        $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+        Copy-Item -LiteralPath (Join-Path $runtime "custom\game\$name") -Destination $target
     }
     & (Join-Path $root 'tests\deploy_test.ps1') -Package $stage
 } elseif ($BackendDir) {

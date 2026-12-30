@@ -19,7 +19,7 @@ func localEndpoint(c config.OBS) config.OBS {
 		return c
 	}
 	root := os.Getenv("APPDATA")
-	if runtime.GOOS == "darwin" && root == "" {
+	if runtime.GOOS == "darwin" {
 		root, _ = os.UserConfigDir()
 	}
 	if !filepath.IsAbs(root) {

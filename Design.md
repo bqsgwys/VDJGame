@@ -41,7 +41,7 @@ VirtualDJ 8 x64
 | `VdjGameBridge.ini` | 插件 | 从 [模板](packaging/VdjGameBridge.ini.template) 开始。启用反向命令时推送和指令端口须不同 |
 | `backend/config.json` | Go 启动时读取，插件设置页可更新 | 使用 `config.example.json` 初始化。端口变更要同时匹配 INI，互动版设置页会同步 UDP 端口 |
 | OBS 的 `plugin_config/obs-websocket/config.json` | Go 连接时按需只读 | Windows 默认路径位于 `%APPDATA%\obs-studio`。只向本机回环端点使用本机认证。手动地址或手填密码使用独立配置 |
-| OBS 保存的场景集合 | 插件“从 OBS 读取” | 识别节目场景、唯一 Spout 输入、模糊滤镜和对应 `/screen` 的浏览器源。无法唯一匹配时保留原输入，先核对再保存 |
+| OBS 保存的场景集合 | 插件“从 OBS 读取” | 只读来源快照及可选模糊滤镜。运行时通过 WebSocket 按输入类型选择节目场景中的来源 |
 | `show_state.json` 与 `records.json` | Go 的 [store](VdjArcadeCore/internal/store) | 同目录临时写入、同步、关闭再重命名。保留现场文件，复现测试使用独立目录 |
 
 使用自动认证不向控制页或游戏下发 OBS 密码。手工输入的访问码和 OBS 密码会保存在本地配置。不要把实机配置、场景集合或日志加入分发包。默认监听所有网卡、访问码为空，现场只用可信隔离网络。演出机的 TCP 放行脚本独立运行，卸载时按需清理同名规则。
@@ -53,10 +53,10 @@ VirtualDJ 8 x64
 | 状态 | 进入条件和关键行为 | 离开条件 |
 | --- | --- | --- |
 | `STANDBY` | `active_players=[]`，无游戏 iframe，VJ 全屏，清空准备状态 | 任一手机单人开始、两台手机都准备好或场控开局 |
-| `PLAYING` | 单人局仅发起者活跃。场控默认优先在线 P1，可指定 P2。双人局两人活跃。新局分配种子、局号，序号归零 | 单人提交结束、双人 KO 仲裁完成、活跃玩家离线超时或场控干预 |
+| `PLAYING` | 单人局仅发起者活跃。场控默认优先在线 P1，可指定 P2。双人局两人活跃。新局分配种子、局号，序号归零 | 单人提交结束、双人 KO 仲裁完成或场控干预 |
 | `RESULT` | 保留转播终局。单人只有分数、时间与新纪录，双人有胜者或平局 | 默认 8 秒后回待机，也可直接再开或强制待机 |
 
-- 新手机接管同一槽位时旧连接收到关闭码 4001。新连接取得房间、演出、曲目、OBS、目录和最新快照。非活跃手机只能观战，不能上报游戏结果。默认离线超时为 5 秒。
+- 每个玩家页加载时生成独立的 `page`，自动重连携带原标识和 `resume=1`。服务端逐槽位保存最近一次主动接管的标识，拒绝旧页重连并返回 4001。连接断开后仍保留本局和快照，首次 room_state 中的 resume_snapshot 用于手机恢复。心跳超时只影响在线状态。非活跃手机只能观战，不能上报游戏结果。
 - 游戏规则在手机本地运行。服务端中继 `snapshot` 和双人的 `attack`，只接受当前 `claim_seq` 的第一次有效抢点，再广播递增的 `seq_spawn`。双人首个 KO 后默认等 200 ms，窗口内双 KO 判平局。单人纪录按得分优先，同分取更长存活时间。
 - `/admin` 使用内容驱动的 DJ、公告和曲目设置。手动标题为空即恢复自动曲目。显示要求槽位和内容同时存在，`data-custom="true"` 交给游戏自绘。手机的非活跃 iframe 保持 `about:blank`。
 - 游戏页与壳子由 [SDK](VdjArcadeCore/web/shared/game_sdk.js) 和 [父页适配器](VdjArcadeCore/web/shared/frame_host.js) 通过 `postMessage` 交互。iframe 仅允许脚本，壳子校验来源窗口和隔离源。目录扫描拒绝非法 ID、越界路径和链接，坏包进入 `warnings`。重载时广播新目录，下一次挂载使用新版本 URL。
@@ -65,7 +65,7 @@ VirtualDJ 8 x64
 
 `/screen` 是 1920 × 1080 的透明网页。`ResizeObserver` 和 `MutationObserver` 触发槽位测量，按动画帧合并。`data-slot="vj"` 产生的逻辑矩形通过 `vj_layout` 发送给 Hub。后端去重、夹紧，OBS 客户端在同一场景内按默认 60 Hz、300 ms 做可抢占的 `easeOutCubic` 补间。无槽时恢复全屏。滤镜缺失时仍能用网页遮罩压暗。
 
-OBS 完成 `Identified` 后重新查场景项 ID、重放当前布局。仅当自动刷新开启、浏览器源名非空、且没有在线 `screen` 连接时发送 `PressInputPropertiesButton` 的 `refreshnocache`。已打开的普通浏览器预览同样计入在线大屏。手动刷新入口位于控台“调试与维护”。
+OBS 完成 `Identified` 后立即读取节目场景、基础画布和场景项，每 750 ms 复查。按类型绑定唯一浏览器和唯一 Spout / Syphon 输入，匹配不唯一时暂停控制。按基础画布等比居中映射逻辑槽位，校正层级、可见性和变换，回读一致后报告 `synced`。发现或替换来源后，仅在启用自动刷新且没有在线 `screen` 时发送 `refreshnocache`。已打开的普通浏览器预览同样计入在线大屏。
 
 ## 复现失败时从哪里检查
 

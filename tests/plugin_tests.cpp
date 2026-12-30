@@ -302,8 +302,8 @@ void testArcade(const fs::path& source, const fs::path& service) {
     write(fixtures / L"plugin_config/obs-websocket/config.json", R"({"server_password":"fixture-only","server_port":4455})");
     write(fixtures / L"basic/scenes/测试.json", R"({"current_program_scene":"演出","sources":[
         {"name":"演出","id":"scene","settings":{"items":[{"name":"投影"},{"name":"VJ"},{"name":"Other"}]}},
-        {"name":"投影","id":"browser_source","settings":{"url":"http://127.0.0.1:8080/screen?v=1"}},
-        {"name":"Other","id":"browser_source","settings":{"url":"http://127.0.0.1:8080/admin"}},
+        {"name":"投影","id":"browser_source","settings":{}},
+        {"name":"Other","id":"image_source"},
         {"name":"VJ","id":"spout_capture","filters":[{"name":"柔焦","id":"blur_filter"}]},
         {"name":"Unrelated","id":"spout_capture"}]})");
     fs::create_directory(backend);
@@ -351,6 +351,8 @@ void testArcade(const fs::path& source, const fs::path& service) {
     CHECK(text(panel, IDC_OBS_SCREEN) == L"投影");
     CHECK(text(panel, IDC_OBS_FILTER) == L"柔焦");
     CHECK(text(panel, IDC_OBS_SOURCE) == L"VJ");
+    for (int id : {IDC_OBS_SCENE, IDC_OBS_SOURCE, IDC_OBS_SCREEN})
+        CHECK(GetWindowLongW(GetDlgItem(panel, id), GWL_STYLE) & ES_READONLY);
     CHECK(text(panel, IDC_OBS_PASSWORD).empty());
     SetDlgItemInt(panel, IDC_OFFLINE, 6000, FALSE);
     CheckDlgButton(panel, IDC_OBS_AUTO, BST_CHECKED);

@@ -23,23 +23,33 @@ var errDisconnected = errors.New("OBS 未连接")
 type Status struct {
 	Connected       bool `json:"connected"`
 	FilterAvailable bool `json:"filter_available"`
+	Synced          bool `json:"synced"`
+	// Session-local discovery token. Never expose OBS names to the web clients.
+	BrowserRevision uint64 `json:"-"`
 }
 type Client struct {
-	cfg                                         config.OBS
-	mu                                          sync.Mutex
-	session                                     *connection
-	item                                        int
-	current, target                             VjLayout
-	cancel                                      context.CancelFunc
-	closing                                     bool
-	status                                      Status
-	notify                                      func(Status)
-	missingScreen, missingFilter, missingSource sync.Once
+	cfg           config.OBS
+	notify        func(Status)
+	changed       chan struct{}
+	mu            sync.Mutex
+	session       *connection
+	binding       binding
+	target        VjLayout
+	stop          context.CancelFunc
+	closing       bool
+	missingScreen sync.Once
 }
 type response struct {
 	ID   string `json:"requestId"`
 	Data struct {
-		Item int `json:"sceneItemId"`
+		CurrentProgramSceneName string      `json:"currentProgramSceneName"`
+		BaseWidth               int         `json:"baseWidth"`
+		BaseHeight              int         `json:"baseHeight"`
+		Items                   []sceneItem `json:"sceneItems"`
+		Filters                 []struct {
+			Name    string `json:"filterName"`
+			Enabled bool   `json:"filterEnabled"`
+		} `json:"filters"`
 	} `json:"responseData"`
 	Status struct {
 		OK   bool `json:"result"`
@@ -55,7 +65,7 @@ type connection struct {
 }
 
 func New(cfg config.OBS, notify func(Status)) *Client {
-	return &Client{cfg: cfg, notify: notify, item: -1, current: Full(), target: Full()}
+	return &Client{cfg: cfg, notify: notify, changed: make(chan struct{}, 1), target: Full()}
 }
 func auth(password, salt, challenge string) string {
 	hash := func(s string) string { h := sha256.Sum256([]byte(s)); return base64.StdEncoding.EncodeToString(h[:]) }
@@ -188,30 +198,34 @@ func (c *Client) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		conn, err := connect(ctx, localEndpoint(c.cfg))
 		if err == nil {
+			control, stop := context.WithCancel(ctx)
 			c.mu.Lock()
 			if c.closing {
 				c.mu.Unlock()
+				stop()
 				conn.ws.Close()
 				return
 			}
-			c.session = conn
-			c.item = -1
-			c.status = Status{Connected: true, FilterAvailable: c.cfg.Filter != ""}
-			status := c.status
+			c.session, c.stop = conn, stop
 			c.mu.Unlock()
-			// Browser refresh is independent of whether the Spout scene item exists.
-			c.publish(status)
-			c.serve(ctx, conn)
+			c.serve(control, conn)
+			stop()
 			c.mu.Lock()
-			if c.cancel != nil {
-				c.cancel()
-			}
-			c.session = nil
-			c.item = -1
-			c.status = Status{}
+			closing := c.closing
+			c.session, c.binding = nil, binding{}
 			c.mu.Unlock()
+			// Restore owns the socket until the caller ends the OBS context.
+			if closing {
+				select {
+				case <-ctx.Done():
+				case <-conn.done:
+				}
+			}
 			conn.ws.Close()
 			c.publish(Status{})
+			if closing {
+				return
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -220,59 +234,28 @@ func (c *Client) Run(ctx context.Context) {
 		}
 	}
 }
-func (c *Client) serve(ctx context.Context, s *connection) {
-	tick := time.NewTicker(time.Duration(c.cfg.ReconnectMS) * time.Millisecond)
-	defer tick.Stop()
-	for {
-		c.mu.Lock()
-		needsItem := c.item < 0 && !c.closing
-		c.mu.Unlock()
-		if needsItem {
-			lookup, cancel := context.WithTimeout(ctx, 2*time.Second)
-			res, err := s.request(lookup, "GetSceneItemId", map[string]any{"sceneName": c.cfg.Scene, "sourceName": c.cfg.Source}, true)
-			cancel()
-			if err == nil {
-				c.mu.Lock()
-				c.item = res.Data.Item
-				if !c.closing {
-					c.animateLocked()
-				}
-				c.mu.Unlock()
-			} else {
-				c.missingSource.Do(func() { log.Printf("OBS 场景或源暂不可用，等待重试 (%v)", err) })
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-s.done:
-			return
-		case <-tick.C:
-			if s.ws.WriteControl(websocket.PingMessage, nil, time.Now().Add(200*time.Millisecond)) != nil {
-				return
-			}
-		}
-	}
-}
-func (c *Client) RefreshBrowserSource(inputName string) error {
-	if inputName == "" {
-		return nil
-	}
+
+func (c *Client) RefreshBrowserSource() error {
 	c.mu.Lock()
-	s := c.session
+	s, b, closing := c.session, c.binding, c.closing
 	c.mu.Unlock()
-	if s == nil {
+	if s == nil || closing {
 		return errDisconnected
+	}
+	if b.scene == "" {
+		return errNoPair
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	r, err := s.request(ctx, "PressInputPropertiesButton", map[string]any{"inputName": inputName, "propertyName": "refreshnocache"}, true)
+	r, err := s.request(ctx, "PressInputPropertiesButton", map[string]any{"inputName": b.browser.name, "propertyName": "refreshnocache"}, true)
 	if r.Status.Code == notFound {
 		c.missingScreen.Do(func() { log.Print("OBS 未找到浏览器源，已跳过刷新") })
 		return nil
 	}
 	return err
 }
+
+// Coalesce updates from Hub without waiting for OBS or blocking the room.
 func (c *Client) ApplyLayout(target VjLayout) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -281,90 +264,32 @@ func (c *Client) ApplyLayout(target VjLayout) {
 		return
 	}
 	c.target = target
-	if c.session != nil && c.item >= 0 {
-		c.animateLocked()
+	select {
+	case c.changed <- struct{}{}:
+	default:
 	}
 }
-func (c *Client) animateLocked() {
-	if c.cancel != nil {
-		c.cancel()
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	c.cancel = cancel
-	from, to, s, item := c.current, c.target, c.session, c.item
-	go c.switches(ctx, s, item, to, true)
-	go func() {
-		start := time.Now()
-		duration := time.Duration(c.cfg.TweenMS) * time.Millisecond
-		ticks := time.NewTicker(time.Second / time.Duration(c.cfg.TweenFPS))
-		defer ticks.Stop()
-		for {
-			t := 1.0
-			if duration > 0 && from != to {
-				t = float64(time.Since(start)) / float64(duration)
-			}
-			frame := interpolate(from, to, t)
-			if err := c.transform(ctx, s, item, frame, false); err != nil {
-				return
-			}
-			c.mu.Lock()
-			if ctx.Err() == nil {
-				c.current = frame
-			}
-			c.mu.Unlock()
-			if t >= 1 {
-				return
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticks.C:
-			}
-		}
-	}()
-}
-func (c *Client) transform(ctx context.Context, s *connection, id int, l VjLayout, wait bool) error {
-	_, err := s.request(ctx, "SetSceneItemTransform", map[string]any{"sceneName": c.cfg.Scene, "sceneItemId": id, "sceneItemTransform": l.onCanvas(c.cfg.CanvasWidth, c.cfg.CanvasHeight).transform()}, wait)
-	return err
-}
-func (c *Client) switches(ctx context.Context, s *connection, id int, l VjLayout, monitor bool) {
-	_, _ = s.request(ctx, "SetSceneItemEnabled", map[string]any{"sceneName": c.cfg.Scene, "sceneItemId": id, "sceneItemEnabled": l.Visible}, false)
-	if c.cfg.Filter == "" {
-		return
-	}
-	deadline, cancel := context.WithTimeout(ctx, time.Second)
-	defer cancel()
-	r, err := s.request(deadline, "SetSourceFilterEnabled", map[string]any{"sourceName": c.cfg.Source, "filterName": c.cfg.Filter, "filterEnabled": l.Blur}, monitor)
-	if !monitor || ctx.Err() != nil {
-		return
-	}
-	available := err == nil
-	if !available {
-		c.missingFilter.Do(func() { log.Printf("OBS 滤镜不可用，使用网页压暗 (%d)", r.Status.Code) })
-	}
+
+func (c *Client) Restore(ctx context.Context) {
 	c.mu.Lock()
-	if c.session != s || ctx.Err() != nil || c.status.FilterAvailable == available {
+	if c.closing {
 		c.mu.Unlock()
 		return
 	}
-	c.status.FilterAvailable = available
-	status := c.status
-	c.mu.Unlock()
-	c.publish(status)
-}
-
-// Restore cancels outstanding animations before the final three ordered writes.
-func (c *Client) Restore(ctx context.Context) {
-	c.mu.Lock()
 	c.closing = true
-	if c.cancel != nil {
-		c.cancel()
+	if c.stop != nil {
+		c.stop()
 	}
-	s, id := c.session, c.item
+	s, b := c.session, c.binding
 	c.mu.Unlock()
-	if s == nil || id < 0 {
+	if s == nil || b.scene == "" {
 		return
 	}
-	c.switches(ctx, s, id, Full(), false)
-	_ = c.transform(ctx, s, id, Full(), true)
+	// request checks cancellation under the writer lock, so no late animation
+	// or reconciliation write can overtake this final full-screen transform.
+	b.enable(ctx, s, b.video, true)
+	if b.filter != "" {
+		b.blur(ctx, s, false)
+	}
+	b.move(ctx, s, b.video, b.base.place(Full()), true)
 }

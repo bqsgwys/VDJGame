@@ -9,7 +9,13 @@
  }
  function render(){
    const r=host.room();
-   if(!r)return;
+   if(!r){
+     $('lobby').hidden=false;$('game').hidden=true;
+     $('solo').hidden=$('duo').hidden=true;
+     $('gameTitle').textContent=superseded?'此槽位已被接管':'等待连接';
+     $('hint').textContent=superseded?'如需重新接管，请刷新页面。':'连接后将恢复当前局。';
+     return;
+   }
    const playing=r.phase==='PLAYING',active=r.active_players.includes(role);
    $('lobby').hidden=playing&&active&&!superseded;
    $('game').hidden=!$('lobby').hidden;

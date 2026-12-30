@@ -31,16 +31,18 @@ type VDJ struct {
 }
 
 type OBS struct {
+	UseLocalConfig bool   `json:"use_local_config"`
+	Enabled        bool   `json:"enabled"`
+	URL            string `json:"url"`
+	Password       string `json:"password"`
+	// Legacy metadata only. OBS supplies the live program scene, input
+	// kinds and base canvas dimensions on both Windows and macOS.
 	CanvasWidth       int    `json:"canvas_width,omitempty"`
 	CanvasHeight      int    `json:"canvas_height,omitempty"`
-	UseLocalConfig    bool   `json:"use_local_config"`
-	Enabled           bool   `json:"enabled"`
-	URL               string `json:"url"`
-	Password          string `json:"password"`
-	Scene             string `json:"scene_name"`
-	Source            string `json:"source_name"`
+	Scene             string `json:"scene_name,omitempty"`
+	Source            string `json:"source_name,omitempty"`
+	ScreenSourceName  string `json:"screen_source_name,omitempty"`
 	Filter            string `json:"filter_name"`
-	ScreenSourceName  string `json:"screen_source_name"`
 	AutoRefreshScreen bool   `json:"auto_refresh_screen"`
 	TweenMS           int    `json:"tween_ms"`
 	TweenFPS          int    `json:"tween_fps"`
@@ -71,7 +73,7 @@ func Default() Config {
 	return Config{
 		HTTP:   HTTP{Listen: "0.0.0.0:8080"},
 		VDJ:    VDJ{UDPListen: "127.0.0.1:19527", CmdTarget: "127.0.0.1:19528"},
-		OBS:    OBS{Enabled: true, UseLocalConfig: true, URL: "ws://127.0.0.1:4455", Scene: "Main", Source: "VDJ_Spout", Filter: "GameBlur", ScreenSourceName: "Game_Screen", AutoRefreshScreen: true, TweenMS: 300, TweenFPS: 60, ReconnectMS: 3000},
+		OBS:    OBS{Enabled: true, UseLocalConfig: true, URL: "ws://127.0.0.1:4455", Filter: "GameBlur", AutoRefreshScreen: true, TweenMS: 300, TweenFPS: 60, ReconnectMS: 3000},
 		Room:   Room{OfflineMS: 5000, DrawMS: 200, ResultMS: 8000, AllowPlayerStart: true, RecordsFile: "records.json", ShowFile: "show_state.json"},
 		Custom: Custom{GameDir: "custom/game", WebDir: "custom/web"},
 	}
@@ -87,9 +89,6 @@ func Load(dir string) (Config, error) {
 	}
 	if c.HTTP.LANInterface != "" && (c.HTTP.P1Key == "" || c.HTTP.P2Key == "" || c.HTTP.AdminPIN == "" || c.HTTP.P1Key == c.HTTP.P2Key || c.HTTP.P1Key == c.HTTP.AdminPIN || c.HTTP.P2Key == c.HTTP.AdminPIN) {
 		return c, errors.New("LAN mode requires three distinct access codes")
-	}
-	if (c.OBS.CanvasWidth == 0) != (c.OBS.CanvasHeight == 0) || c.OBS.CanvasWidth < 0 || c.OBS.CanvasHeight < 0 {
-		return c, errors.New("invalid canvas size")
 	}
 	for _, addr := range []string{c.VDJ.UDPListen, c.VDJ.CmdTarget} {
 		host, _, err := net.SplitHostPort(addr)

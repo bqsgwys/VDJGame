@@ -1,0 +1,16 @@
+aniso_match/game.json
+aniso_match/play.html
+aniso_match/screen.html
+aniso_match/play.js
+aniso_match/screen.js
+aniso_match/board.js
+aniso_match/engine.js
+aniso_match/mascot.js
+aniso_match/style.css
+aniso_match/assets/cheer.png
+aniso_match/assets/harbor.png
+aniso_match/assets/vj.png
+sample_tap/game.json
+sample_tap/play.html
+sample_tap/screen.html
+sample_tap/assets/badge.svg

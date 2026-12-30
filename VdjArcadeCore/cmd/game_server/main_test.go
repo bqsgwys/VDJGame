@@ -52,11 +52,18 @@ func TestShutdownWithUnresponsiveOBS(t *testing.T) {
 					if ws.ReadJSON(&msg) != nil {
 						return
 					}
+					var data map[string]any
 					switch msg.D.RequestType {
-					case "GetSceneItemId":
-						if ws.WriteJSON(map[string]any{"op": 7, "d": map[string]any{"requestId": msg.D.RequestID, "requestStatus": map[string]bool{"result": true}, "responseData": map[string]int{"sceneItemId": 10}}}) != nil {
-							return
-						}
+					case "GetCurrentProgramScene":
+						data = map[string]any{"currentProgramSceneName": "Live"}
+					case "GetVideoSettings":
+						data = map[string]any{"baseWidth": 1920, "baseHeight": 1080}
+					case "GetSceneItemList":
+						data = map[string]any{"sceneItems": []any{
+							map[string]any{"inputKind": "syphon-input", "sourceName": "VJ", "sceneItemId": 10, "sceneItemEnabled": true},
+							map[string]any{"inputKind": "browser_source", "sourceName": "Web", "sceneItemId": 11, "sceneItemIndex": 1, "sceneItemEnabled": true,
+								"sceneItemTransform": map[string]any{"alignment": 5, "boundsType": "OBS_BOUNDS_SCALE_INNER", "boundsWidth": 1920, "boundsHeight": 1080}},
+						}}
 					case "SetSceneItemTransform":
 						transforms++
 						if transforms == 1 {
@@ -64,6 +71,10 @@ func TestShutdownWithUnresponsiveOBS(t *testing.T) {
 						} else if transforms == 2 {
 							restored <- struct{}{}
 						}
+						continue
+					}
+					if ws.WriteJSON(map[string]any{"op": 7, "d": map[string]any{"requestId": msg.D.RequestID, "requestStatus": map[string]bool{"result": true}, "responseData": data}}) != nil {
+						return
 					}
 				}
 			}))

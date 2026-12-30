@@ -41,9 +41,9 @@ constexpr TextField fields[] = {
     {IDC_P2_KEY, L"http", L"p2_key", L""},
     {IDC_OBS_URL, L"obs", L"url", L"ws://127.0.0.1:4455"},
     {IDC_OBS_PASSWORD, L"obs", L"password", L""},
-    {IDC_OBS_SCENE, L"obs", L"scene_name", L"Main"},
-    {IDC_OBS_SOURCE, L"obs", L"source_name", L"VDJ_Spout"},
-    {IDC_OBS_SCREEN, L"obs", L"screen_source_name", L"Game_Screen"},
+    {IDC_OBS_SCENE, L"obs", L"scene_name", L""},
+    {IDC_OBS_SOURCE, L"obs", L"source_name", L""},
+    {IDC_OBS_SCREEN, L"obs", L"screen_source_name", L""},
     {IDC_OBS_FILTER, L"obs", L"filter_name", L"GameBlur"}
 };
 JsonObject group(const JsonObject& root, const wchar_t* key) {
@@ -165,14 +165,14 @@ std::wstring ArcadeEdit::importScene(HWND panel) {
     if (sceneFile.empty()) {
         for (const auto& file : fs::directory_iterator(scenes)) {
             if (!file.is_regular_file() || file.path().extension() != L".json") continue;
-            if (!sceneFile.empty()) return L"有多个场景集合，请手动填写名称。";
+            if (!sceneFile.empty()) return L"有多个场景集合，运行时会读取节目场景。";
             sceneFile = file.path();
         }
     }
     const auto collection = parse(readConfig(sceneFile, 16 * 1024 * 1024));
     auto scene = collection.GetNamedString(L"current_program_scene", L"");
     if (scene.empty()) scene = collection.GetNamedString(L"current_scene", L"");
-    if (scene.empty()) return L"未找到已保存的节目场景，请手动填写。";
+    if (scene.empty()) return L"没有已保存的场景，运行时会自动识别。";
     const auto sources = collection.GetNamedArray(L"sources");
     std::set<std::wstring> names, browsers, spouts, filters;
     auto lower = [](const winrt::hstring& s) {
@@ -186,18 +186,14 @@ std::wstring ArcadeEdit::importScene(HWND panel) {
         for (const auto& item : s.GetNamedObject(L"settings").GetNamedArray(L"items"))
             names.emplace(item.GetObject().GetNamedString(L"name", L"").c_str());
     }
-    if (names.empty()) return L"当前场景中没有可识别的来源，请手动填写。";
+    if (names.empty()) return L"未找到已保存的来源，运行时会自动识别。";
     for (const auto& v : sources) {
         const auto s = v.GetObject();
         const std::wstring name(s.GetNamedString(L"name", L"").c_str());
         if (!names.contains(name)) continue;
         const auto kind = lower(s.GetNamedString(L"id", L""));
-        if (kind == L"browser_source") {
-            auto url = lower(group(s, L"settings").GetNamedString(L"url", L""));
-            if (const auto pos = url.find_first_of(L"?#"); pos != std::wstring::npos) url.resize(pos);
-            if (url.ends_with(L"/screen")) browsers.insert(name);
-        }
-        if (kind.find(L"spout") == std::wstring::npos) continue;
+        if (kind == L"browser_source") browsers.insert(name);
+        if (kind != L"spout_capture" && kind != L"win-spout-source" && kind != L"spout_source" && kind != L"syphon-input") continue;
         spouts.insert(name);
         if (!s.HasKey(L"filters")) continue;
         for (const auto& filter : s.GetNamedArray(L"filters")) {
@@ -209,12 +205,12 @@ std::wstring ArcadeEdit::importScene(HWND panel) {
         }
     }
     SetDlgItemTextW(panel, IDC_OBS_SCENE, scene.c_str());
-    if (browsers.size() == 1) SetDlgItemTextW(panel, IDC_OBS_SCREEN, browsers.begin()->c_str());
+    SetDlgItemTextW(panel, IDC_OBS_SCREEN, browsers.size() == 1 ? browsers.begin()->c_str() : L"");
+    SetDlgItemTextW(panel, IDC_OBS_SOURCE, spouts.size() == 1 ? spouts.begin()->c_str() : L"");
     if (spouts.size() == 1) {
-        SetDlgItemTextW(panel, IDC_OBS_SOURCE, spouts.begin()->c_str());
         if (filters.size() == 1) SetDlgItemTextW(panel, IDC_OBS_FILTER, filters.begin()->c_str());
     }
-    return browsers.size() == 1 && spouts.size() == 1 ? L"已读取场景和来源。请核对后保存。"
-        : L"已读取场景。未识别或重名的来源保留原值，请核对。";
+    return browsers.size() == 1 && spouts.size() == 1 ? L"已读取快照，运行时按来源类型自动控制。"
+        : L"请在节目场景中保留一个浏览器源和一个视频输入。";
 }
 } // namespace vdj

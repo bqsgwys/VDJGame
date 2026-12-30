@@ -47,6 +47,7 @@ type obsMock struct {
 	session      atomic.Int32
 	ws           *websocket.Conn
 	unresponsive atomic.Bool
+	reply        func(call) map[string]any
 }
 
 func (m *obsMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -86,15 +87,33 @@ func (m *obsMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		m.mu.Lock()
 		m.calls = append(m.calls, frame.D)
+		var data map[string]any
+		if m.reply != nil {
+			data = m.reply(frame.D)
+		} else {
+			switch frame.D.Name {
+			case "GetCurrentProgramScene":
+				data = map[string]any{"currentProgramSceneName": "现场 A"}
+			case "GetVideoSettings":
+				data = map[string]any{"baseWidth": 1920, "baseHeight": 1080}
+			case "GetSceneItemList":
+				data = map[string]any{"sceneItems": []any{
+					map[string]any{"sceneItemId": id, "sourceName": "演出", "inputKind": "spout_capture", "sceneItemEnabled": true},
+					map[string]any{"sceneItemId": 90, "sourceName": "投影", "inputKind": "browser_source", "sceneItemIndex": 1, "sceneItemEnabled": true, "sceneItemTransform": (canvas{1920, 1080}).place(Full())},
+				}}
+			case "GetSourceFilterList":
+				data = map[string]any{"filters": []any{map[string]any{"filterName": "GameBlur", "filterEnabled": false}}}
+			}
+		}
 		m.mu.Unlock()
 		if m.unresponsive.Load() {
 			continue
 		}
 		code := 100
-		if frame.D.Name == "SetSourceFilterEnabled" || frame.D.Name == "PressInputPropertiesButton" {
+		if frame.D.Name == "PressInputPropertiesButton" {
 			code = 600
 		}
-		if ws.WriteJSON(map[string]any{"op": 7, "d": map[string]any{"requestType": frame.D.Name, "requestId": frame.D.ID, "requestStatus": map[string]any{"result": code == 100, "code": code}, "responseData": map[string]any{"sceneItemId": id}}}) != nil {
+		if ws.WriteJSON(map[string]any{"op": 7, "d": map[string]any{"requestType": frame.D.Name, "requestId": frame.D.ID, "requestStatus": map[string]any{"result": code == 100, "code": code}, "responseData": data}}) != nil {
 			return
 		}
 	}
@@ -125,7 +144,7 @@ func transformFrame(v call) map[string]any {
 func target(id, x float64, bounds string) func(call) bool {
 	return func(v call) bool {
 		f := transformFrame(v)
-		return v.Name == "SetSceneItemTransform" && v.Data["sceneName"] == "Main" && v.Data["sceneItemId"] == id && f["positionX"] == x && f["boundsType"] == "OBS_BOUNDS_"+bounds
+		return v.Name == "SetSceneItemTransform" && v.Data["sceneName"] == "现场 A" && v.Data["sceneItemId"] == id && f["positionX"] == x && f["boundsType"] == "OBS_BOUNDS_"+bounds
 	}
 }
 
@@ -151,8 +170,7 @@ func TestOBSRequestsTweenPreemptionReconnectAndRefresh(t *testing.T) {
 	defer srv.Close()
 	cfg := config.Default().OBS
 	// Exercise the same local discovery and auth path the VDJ launcher uses.
-	appData := t.TempDir()
-	t.Setenv("APPDATA", appData)
+	appData := testConfigRoot(t)
 	folder := filepath.Join(appData, "obs-studio", "plugin_config", "obs-websocket")
 	if err := os.MkdirAll(folder, 0755); err != nil {
 		t.Fatal(err)
@@ -176,12 +194,13 @@ func TestOBSRequestsTweenPreemptionReconnectAndRefresh(t *testing.T) {
 	stopped := make(chan struct{})
 	go func() { defer close(stopped); c.Run(ctx) }()
 	defer func() { cancel(); <-stopped }()
-	lookup := mock.wait(t, 0, func(v call) bool { return v.Name == "GetSceneItemId" })
-	if lookup.Data["sourceName"] != "VDJ_Spout" || lookup.Data["sceneName"] != "Main" {
+	lookup := mock.wait(t, 0, func(v call) bool { return v.Name == "GetSceneItemList" })
+	if lookup.Data["sceneName"] != "现场 A" {
 		t.Fatal(lookup)
 	}
 	mock.wait(t, 0, target(41, 0, "SCALE_INNER"))
-	for _, want := range []Status{{true, true}, {true, false}} {
+	{
+		want := Status{Connected: true, FilterAvailable: true, BrowserRevision: 1}
 		select {
 		case got := <-statuses:
 			if got != want {
@@ -192,14 +211,14 @@ func TestOBSRequestsTweenPreemptionReconnectAndRefresh(t *testing.T) {
 		}
 	}
 	for i := 0; i < 2; i++ {
-		if err := c.RefreshBrowserSource("Game_Screen"); err != nil {
+		if err := c.RefreshBrowserSource(); err != nil {
 			t.Fatal(err)
 		}
 	}
 	count := 0
 	for _, v := range mock.list() {
 		if v.Name == "PressInputPropertiesButton" {
-			if len(v.Data) != 2 || v.Data["inputName"] != "Game_Screen" || v.Data["propertyName"] != "refreshnocache" {
+			if len(v.Data) != 2 || v.Data["inputName"] != "投影" || v.Data["propertyName"] != "refreshnocache" {
 				t.Fatal(v)
 			}
 			count++
@@ -220,7 +239,7 @@ func TestOBSRequestsTweenPreemptionReconnectAndRefresh(t *testing.T) {
 		return v.Name == "SetSceneItemEnabled" && v.Data["sceneItemEnabled"] == false && v.Data["sceneItemId"] == 41.0
 	})
 	mock.wait(t, before, func(v call) bool {
-		return v.Name == "SetSourceFilterEnabled" && v.Data["filterEnabled"] == true && v.Data["filterName"] == "GameBlur"
+		return v.Name == "SetSourceFilterEnabled" && v.Data["sourceName"] == "演出" && v.Data["filterEnabled"] == true && v.Data["filterName"] == "GameBlur"
 	})
 	n := 0
 	for _, v := range mock.list()[before:] {
@@ -257,9 +276,6 @@ func TestOBSRequestsTweenPreemptionReconnectAndRefresh(t *testing.T) {
 	mock.mu.Unlock()
 	ws.Close()
 	mock.wait(t, before, target(42, 670, "STRETCH"))
-	if strings.Count(logs.String(), "滤镜不可用") != 1 {
-		t.Fatal(logs.String())
-	}
 	before = len(mock.list())
 	mock.unresponsive.Store(true)
 	restore, done := context.WithTimeout(context.Background(), 300*time.Millisecond)

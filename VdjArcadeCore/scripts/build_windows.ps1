@@ -23,8 +23,10 @@ try {
     if (-not (Test-Path -LiteralPath 'dist\config.json')) {
         Copy-Item -LiteralPath 'config.example.json' -Destination 'dist\config.json'
     }
-    $sample = 'dist\custom\game\sample_tap'
-    $null = New-Item -ItemType Directory -Force -Path $sample
-    Get-ChildItem -LiteralPath 'custom\game\sample_tap' | Copy-Item -Destination $sample -Recurse -Force
+    foreach ($name in Get-Content -LiteralPath 'scripts\game_files.txt') {
+        $target = Join-Path 'dist\custom\game' $name
+        $null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target)
+        Copy-Item -LiteralPath (Join-Path 'custom\game' $name) -Destination $target -Force
+    }
     Get-Item -LiteralPath 'dist\game_server.exe' | Format-List FullName,Length
 } finally { Pop-Location }

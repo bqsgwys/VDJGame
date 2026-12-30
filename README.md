@@ -2,7 +2,7 @@
 
 仓库包含 Windows x64 的 VirtualDJ 8 自启插件、Go 游戏服务与一个可选的 Python 验证后端。插件通过 SDK 获取曲目和进度，并接收反向 VDJScript。游戏服务可以在 Linux、macOS 和 Windows 上独立开发和联调。
 
-[Mac 版插件、Syphon 输出和局域网配置](docs/macos.md)
+[Apple 芯片 Mac 游戏服务](releases/VdjArcadeCore-macOS-arm64.tar.gz) · [Mac 版插件、Syphon 输出和局域网配置](docs/macos.md)
 
 ## 从新机器复现
 
@@ -53,7 +53,7 @@ git rev-parse HEAD
 安装器从 [leadedge/SpoutVDJ v2009](https://github.com/leadedge/SpoutVDJ/releases/tag/v2009) 获取上游原包，核对 ZIP 和 DLL 的 SHA-256，单独安装 `Plugins64\VideoEffect\SpoutSender.dll`。离线安装可运行 `.\install.bat -SpoutArchive "D:\SpoutVDJ_V2009.zip"`。已有不同版本时停止并恢复桥接文件。独立插件由 Lynn Jarvis / Leading Edge 提供，采用 [LGPL-3.0](https://github.com/leadedge/SpoutVDJ/blob/v2009/LICENSE)，[源代码](https://github.com/leadedge/SpoutVDJ/tree/v2009/SpoutSender64) 和二进制由上游分发。卸载桥接保留该插件。
 
 1. 启动 VirtualDJ。桥接设置里的“启动时启用主输出 SpoutSender”对应 INI 的 `[bridge]` 下的 `spout_autostart=1`。已有插件也可以直接勾选并保存。
-2. 在 OBS 中添加 **Spout2 Capture**，选择 **VDJSpoutSender64 master**。将这个来源命名为 `VDJ_Spout`，上方叠放 `Game_Screen` 浏览器源。其他名称需同步修改游戏服务设置。
+2. 在 OBS 的节目场景顶层添加一个 **Spout2 Capture**，选择 **VDJSpoutSender64 master**，再放一个浏览器源打开 `http://127.0.0.1:8080/screen`。来源任意命名，服务按类型识别并按基础画布持续校准。Mac 上用 Syphon Client 接收 [VDJSyphon](docs/macos.md) 或已有的 vdjsyphon4arm 发送器。
 3. 桥接在会话启动约 1.5 秒后通过 SDK 查询主输出，只在需要时发送 `deck master effect_active 'SpoutSender' on`，最多尝试 5 次。确认启用后即停止检查，允许手动关闭。重新启动桥接会再次应用设置。此功能不依赖反向 UDP 指令，也不会打开全屏输出或启动 OBS。
 4. 若 OBS 找不到画面，先检查 VideoEffect 目录、主输出视频渲染和 OBS 的 Spout2 接收插件。日志 `bridge.log` 中的 `SpoutSender active on master` 表示 VirtualDJ 已确认效果启用。还需在 OBS 中检查实际画面。
 
