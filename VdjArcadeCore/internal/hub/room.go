@@ -118,6 +118,11 @@ func (h *Hub) player(p *peer, msg Message, now time.Time) {
 			return
 		}
 		h.snapshots[slot] = msg.Data
+		// Solo phones can pace uploads against actual delivery, including
+		// bytes already handed to the OS. Never expose the sequence to games.
+		if h.room.Mode == "1p" && msg.SnapshotSeq != 0 {
+			h.send(p, wire("snapshot_ack", "server", msg.SnapshotSeq, h.room.Round))
+		}
 		// An idle phone can display the active player's score, but cannot write.
 		h.relay(p, msg.Type, msg.Data)
 	case "game_event":

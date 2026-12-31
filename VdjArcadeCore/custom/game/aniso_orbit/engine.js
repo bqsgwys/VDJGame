@@ -109,10 +109,13 @@ export async function create(board) {
         if (n.lane === lane && n.held && !n.done)
           result(n, n.at + n.len - beat < (0.09 * bpm) / 60 ? n.held : 'MISS')
   }
+  function nudge(elapsed, correction) {
+    return Math.sign(correction) * Math.min(Math.abs(correction), elapsed * 0.18)
+  }
   function advance(dt) {
-    if (paused) return
+    if (paused) return false
     const elapsed = (dt * bpm) / 60,
-      delta = Math.sign(correction) * Math.min(Math.abs(correction), elapsed * 0.18)
+      delta = nudge(elapsed, correction)
     beat += elapsed + delta
     correction -= delta
     if (nextBeat < beat - 8) {
@@ -518,11 +521,15 @@ export async function create(board) {
     },
     track(song) {
       const next = song.title ? song : null
-      if (live?.title !== next?.title || live?.artist !== next?.artist) resetRun()
+      const changed = live?.title !== next?.title || live?.artist !== next?.artist
+      const wasPaused = paused,
+        oldBpm = bpm
+      if (changed) resetRun()
       live = next
       retime(live?.bpm || bpm)
       // A manual title from the console has no deck or transport.
       paused = !!live?.deck && live.playing === false
+      return changed || paused !== wasPaused || bpm !== oldBpm
     },
     press(key) {
       if (key === 'KeyT') {
@@ -542,6 +549,7 @@ export async function create(board) {
     snapshot: () => ({
       bpm,
       beat,
+      transportPaused: paused,
       nextBeat,
       notes,
       score,
@@ -555,6 +563,11 @@ export async function create(board) {
       strikes,
       releases,
     }),
+    project(s, dt) {
+      if (s.transportPaused) return
+      const elapsed = (dt * s.bpm) / 60
+      s.beat += elapsed + nudge(elapsed, s.correction)
+    },
     restore(s) {
       ;({
         bpm,

@@ -13,6 +13,9 @@
   // Under upload pressure, keep only the newest unsent board. Never queue
   // an action behind obsolete frames, or leak a board to another session.
   let pending,flushTimer;
+  // bufferedAmount cannot see a backlog in the OS or access point. A new
+  // server advertises a small window on join; old servers need no ACKs.
+  let flowRound=0,windowSize=0,sent=0,confirmed=0;
   function clearPending(){
     clearTimeout(flushTimer);
     pending=flushTimer=null;
@@ -20,10 +23,12 @@
   function flush(force=false){
     if(!pending)return;
     if(ws?.readyState!==WebSocket.OPEN)return clearPending();
-    if(!force&&ws.bufferedAmount>8192){
-      flushTimer=setTimeout(flush,16);
+    if(!force&&flowRound&&sent-confirmed>=windowSize)return;
+    if(!force&&ws.bufferedAmount>0){
+      if(!flushTimer)flushTimer=setTimeout(()=>{flushTimer=null;flush()},8);
       return;
     }
+    if(flowRound&&pending.round===flowRound)pending.snapshot_seq=++sent;
     ws.send(JSON.stringify(pending));
     clearPending();
   }
@@ -74,13 +79,26 @@
     }
     if (key) url.searchParams.set(field,key);
     const client = ws = new WebSocket(url);
+    flowRound=windowSize=sent=confirmed=0;
     let joined=false;
     client.onopen=()=>{tries=0;emit('connected',true)};
     client.onmessage=ev=>{
       if(client!==ws)return;
       const packet = JSON.parse(ev.data);
-      if(packet.type==='room_state'&&pending&&
-         (packet.data.phase!=='PLAYING'||pending.round!==packet.data.round))clearPending();
+      if(packet.type==='snapshot_ack'){
+        if(packet.round===flowRound&&packet.data>confirmed&&packet.data<=sent){
+          confirmed=packet.data;
+          flush();
+        }
+        return;
+      }
+      if(packet.type==='room_state'){
+        const state=packet.data;
+        if(!joined&&page)windowSize=state.snapshot_window||0;
+        const live=windowSize&&state.phase==='PLAYING'&&state.mode==='1p'?state.round:0;
+        if(flowRound!==live){flowRound=live;sent=confirmed=0}
+        if(pending&&(state.phase!=='PLAYING'||pending.round!==state.round))clearPending();
+      }
       if (packet.type==='room_state'&&!joined) {
         joined=true;
         clearInterval(heartbeat);
@@ -115,10 +133,10 @@
     on(type,fn){if(!sinks.has(type))sinks.set(type,[]);sinks.get(type).push(fn)},
     send(type,data,round=0){
       if(ws?.readyState!==WebSocket.OPEN){if(type!=='heartbeat')toast('连接中，请稍后再试');return false}
-      if(type==='snapshot'&&(pending||ws.bufferedAmount>8192)){
+      if(type==='snapshot'){
+        if(!data||typeof data!=='object'||Array.isArray(data))return false;
         pending={type,data,round};
-        if(data.ending||data.paused||data.ready)flush(true);
-        else if(!flushTimer)flush();
+        flush(data.ending||data.paused||data.ready);
         return true;
       }
       if(type==='game_event')flush(true);

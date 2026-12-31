@@ -8,7 +8,11 @@ const {setTimeout:delay}=require('node:timers/promises');
 const root=path.resolve(__dirname,'..');
 const binary=process.platform==='win32'?'game_server.exe':'game_server';
 const profile=process.argv.includes('--profile');
-const executable=process.argv.slice(2).find(arg=>arg!=='--profile');
+const motion=process.argv.includes('--motion');
+const uplink=process.argv.find(arg=>arg.startsWith('--uplink='));
+const kbps=uplink?Number(uplink.slice(9)):0;
+if(uplink)assert(profile&&Number.isFinite(kbps)&&kbps>0,'use --profile --uplink=<kbit/s>');
+const executable=process.argv.slice(2).find(arg=>!['--profile','--motion','--jitter',uplink].includes(arg));
 const built=executable ? path.resolve(executable) :
  path.join(root,'dist',process.platform==='win32'?'':'native',binary);
 fs.accessSync(built,fs.constants.X_OK);
@@ -47,16 +51,17 @@ async function run(){
  }
  const chrome=process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {channel:'chrome'};
  browser=await chromium.launch({...chrome,headless:true,args:['--no-proxy-server']});
- async function open(route,width,height){
+ async function open(route,width,height,base=addr){
   const page=await browser.newPage({viewport:{width,height},isMobile:width<600,hasTouch:width<600});
   page.setDefaultTimeout(5000);
   page.on('pageerror',e=>{errors.push(e.message);console.error(route,e.message)});
   page.on('console',m=>{if(m.type()==='error'&&!m.text().includes('404'))console.error(route,m.text())});
-  await page.goto(addr+route);
+  await page.goto(base+route);
   return page;
  }
- if(profile){
-  await require('./profile.cjs')(open);
+ if(profile||motion){
+  if(motion)await require('./motion.cjs')(open,process.argv.includes('--jitter'));
+  else await require('./profile.cjs')(open,port,kbps);
   assert.deepEqual(errors,[]);
   return shutdown();
  }
@@ -288,6 +293,21 @@ async function run(){
  await screen.waitForSelector('#result');
  assert.equal(await screen.evaluate(()=>window.latest.end),'wall');
  await click(admin,'standby');
+ // A queued turn must reach the host without cutting short the head's slide.
+ await click(p1,'solo');
+ await a.locator('#pause:enabled').click();
+ await screen.waitForFunction(()=>window.latest.snake?.[0]===102);
+ await a.locator('#board').evaluate(board=>{
+  const g=board.getContext('2d'),clear=g.clearRect;
+  let paints=0;
+  g.clearRect=function(...args){paints++;return clear.apply(this,args)};
+  dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp'}));
+  g.clearRect=clear;
+  if(paints)throw Error('queued direction interrupted the head animation');
+ });
+ await screen.waitForFunction(()=>window.latest.dir===-12);
+ await a.locator('#finish').click();await screen.waitForSelector('#result');
+ await click(admin,'standby');
 
  await startGame('blocks','星糖落块',p2,b);
  await screen.waitForFunction(()=>window.latest.grid?.length===112&&window.latest.ready);
@@ -298,6 +318,21 @@ async function run(){
  await screen.waitForFunction(()=>window.latest.x===2);
  await b.locator('#right').tap();
  await screen.waitForFunction(()=>window.latest.x===3);
+ // Crossing three columns in one pointermove must publish one board.
+ const blockBoard=b.locator('#board'),bounds=await blockBoard.boundingBox();
+ await blockBoard.evaluate(()=>{
+  window.columns=[];
+  const send=VdjArcade.sendSnapshot;
+  VdjArcade.sendSnapshot=s=>{columns.push(s.x);send(s)};
+ });
+ for(const [from,to,x] of [[.35,.65,6],[.65,.35,3]]){
+  await p2.mouse.move(bounds.x+from*bounds.width,bounds.y+.3*bounds.height);
+  await p2.mouse.down();
+  await p2.mouse.move(bounds.x+to*bounds.width,bounds.y+.3*bounds.height);
+  await p2.mouse.up();
+  await screen.waitForFunction(x=>window.latest.x===x,x);
+ }
+ assert.deepEqual(await blockBoard.evaluate(()=>columns.filter((v,i)=>!i||columns[i-1]!==v).slice(-2)),[6,3]);
  await swipe(p2,b,.6,.3,0,.3);
  await screen.waitForFunction(()=>window.latest.lines===2&&window.latest.score===465);
  await b.locator('#pause').tap();

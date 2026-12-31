@@ -15,18 +15,19 @@ const (
 )
 
 type packet[T any] struct {
-	Type  string `json:"type"`
-	From  string `json:"from"`
-	TS    int64  `json:"ts"`
-	Data  T      `json:"data"`
-	Round uint64 `json:"round,omitempty"`
+	Type        string `json:"type"`
+	From        string `json:"from"`
+	TS          int64  `json:"ts"`
+	Data        T      `json:"data"`
+	Round       uint64 `json:"round,omitempty"`
+	SnapshotSeq uint64 `json:"snapshot_seq,omitempty"`
 }
 
 type Message = packet[json.RawMessage]
 
 func wire(kind, from string, value any, round uint64) []byte {
 	// The payload can already be a RawMessage. Encode it once with the envelope.
-	buf, _ := json.Marshal(packet[any]{kind, from, time.Now().UnixMilli(), value, round})
+	buf, _ := json.Marshal(packet[any]{Type: kind, From: from, TS: time.Now().UnixMilli(), Data: value, Round: round})
 	return buf
 }
 

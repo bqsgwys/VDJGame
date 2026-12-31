@@ -88,6 +88,41 @@ assert.equal(drawn.at(-1).paused, true)
 assert.equal(scheduled.size, 0)
 view.stop()
 
+// A direction packet may follow a regular update by just one physics step.
+// A short pair must not cap projection of the next full interval.
+const frames = []
+const move = playback(
+  (s) => frames.push(s),
+  (s, dt) => {
+    s.x += s.vx * dt
+    s.t += dt
+  },
+)
+now = 1000
+const first = { ...tide, x: 145, vx: 0, vy: 0, t: 1 }
+const right = { ...first, x: 147.25, vx: 225, t: 1.01, survived_ms: 110 }
+move.push(first)
+frame(1010)
+move.push(right)
+frame(1060)
+assert.equal(frames.at(-1).x, 158.5)
+assert.equal(right.x, 147.25)
+assert.equal(frames.at(-1).score, tide.score)
+const still = { ...first, t: 1.06, x: 158.5, survived_ms: 160 }
+move.push(still)
+move.push({ ...still, score: 300 })
+frame(1110)
+assert.equal(frames.at(-1).x, still.x)
+assert.equal(frames.at(-1).score, 300)
+move.push({ ...still, ending: true })
+assert.equal(scheduled.size, 0)
+const deck = playback((s) => frames.push(s))
+deck.push({ ...orbit, survived_ms: 0 })
+deck.push({ ...orbit, survived_ms: 88, beat: 0.276 })
+deck.push({ ...orbit, survived_ms: 100, beat: 0.3, transportPaused: true })
+assert.equal(frames.at(-1).beat, 0.3)
+assert.equal(scheduled.size, 0)
+
 let socket
 const sent = [],
   deferred = new Map()
@@ -140,9 +175,59 @@ socket.onmessage({ data: JSON.stringify({ type: 'room_state', data: { phase: 'PL
 assert.equal(deferred.size, 0)
 net.send('snapshot', { score: 5 }, 2)
 socket.bufferedAmount = 0
-for (const fn of [...deferred.values()]) fn()
+for (const [id, fn] of [...deferred]) {
+  deferred.delete(id)
+  fn()
+}
 assert.equal(sent.at(-1).data.score, 5)
 assert.equal(sent.length, 5)
+// Even a single small packet in the browser queue should hold back older
+// boards. Once drained, a fresh board need not wait for the polling timer.
+socket.bufferedAmount = 200
+for (let i = 0; i < 20; i++) net.send('snapshot', { score: i }, 2)
+assert.equal(sent.length, 5)
+assert.equal(deferred.size, 1)
+socket.bufferedAmount = 0
+net.send('snapshot', { score: 20 }, 2)
+assert.equal(deferred.size, 0)
+assert.equal(sent.length, 6)
+assert.equal(sent.at(-1).data.score, 20)
+assert.equal(sent.at(-1).snapshot_seq, undefined, 'legacy server requires no ACK')
+
+net.connect()
+const receive = (type, data, round = 3) => socket.onmessage({ data: JSON.stringify({ type, data, round }) })
+const live = { phase: 'PLAYING', mode: '1p', round: 3 }
+receive('room_state', { ...live, snapshot_window: 2 })
+socket.bufferedAmount = 0
+sent.length = 0
+for (let score = 1; score <= 100; score++) net.send('snapshot', { score }, 3)
+assert.deepEqual(
+  sent.map((p) => p.snapshot_seq),
+  [1, 2],
+)
+assert.equal(deferred.size, 0, 'no polling while waiting for acknowledgements')
+receive('room_state', live)
+receive('snapshot_ack', 1, 2)
+assert.equal(sent.length, 2)
+receive('snapshot_ack', 1)
+assert.equal(sent.at(-1).data.score, 100)
+assert.equal(sent.at(-1).snapshot_seq, 3)
+net.send('snapshot', { score: 101 }, 3)
+receive('snapshot_ack', 1)
+assert.equal(sent.length, 3)
+net.send('game_event', { kind: 'finish' }, 3)
+assert.equal(sent.at(-2).data.score, 101)
+assert.equal(sent.at(-1).data.kind, 'finish')
+net.send('snapshot', { score: 102 }, 3)
+receive('room_state', { ...live, round: 4 })
+receive('snapshot_ack', 3)
+assert.equal(sent.length, 5, 'old ACK must not revive pending frames')
+net.send('snapshot', { score: 0 }, 4)
+assert.equal(sent.at(-1).snapshot_seq, 1)
+receive('room_state', { ...live, round: 5, mode: '2p' })
+for (let score = 0; score < 5; score++) net.send('snapshot', { score }, 5)
+assert.equal(sent.length, 11)
+assert.equal(sent.at(-1).snapshot_seq, undefined)
 console.log(
   'Stream checks passed: standalone snapshots, jitter, pause, backlog, event ordering, round change',
 )

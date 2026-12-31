@@ -87,11 +87,14 @@ mount({
   metric: 'LENGTH', count: s => s.snake.length, portrait: true,
   buttons: [['left','←','向左'], ['up','↑','向上'], ['down','↓','向下'], ['right','→','向右'], ['pause','开始']],
   keys: { ArrowLeft:'left', ArrowUp:'up', ArrowDown:'down', ArrowRight:'right', ' ':'pause' },
+  immediate: ['left', 'right', 'up', 'down'],
   prompt: '滑动或按方向键出发', promptY: .67,
   outcome: { wall:'撞墙啦', bite:'咬到自己啦', full:'全盘收集！' },
   valid: s => Array.isArray(s.snake) && s.snake.length >= 2 && s.snake.length <= rows * cols &&
     Array.isArray(s.food) && s.food.length <= 3,
   starts: key => key !== 'left',
+  unchanged: (s, old) => s.eaten === old.eaten && s.dir === old.dir &&
+    s.snake.length === old.snake.length && s.snake.every((cell, i) => cell === old.snake[i]),
   duration: (s, old) => old.snake[0] === s.snake[0] ? 0 : engine.delay(s) * .8,
   demoMs: 230, paint,
   gesture(drag, dx, dy, done, s, input) {

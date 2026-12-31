@@ -3,11 +3,60 @@
 // Payload counts exclude WebSocket framing and the shared JSON envelope.
 const assert = require('node:assert/strict')
 const { setTimeout: delay } = require('node:timers/promises')
-module.exports = async function profile(open) {
+const net = require('node:net')
+const { Transform } = require('node:stream')
+const { once } = require('node:events')
+
+// Count TCP payload bytes after WS negotiation and compression. One isolated
+// loopback relay per endpoint, with no access to any real game session.
+async function relay(port) {
+  const meter = { up: 0, down: 0 }
+  const host = '127.0.0.1'
+  const server = net
+    .createServer((client) => {
+      const backend = net.connect(port, host)
+      client.setNoDelay()
+      backend.setNoDelay()
+      client.on('error', () => backend.destroy())
+      backend.on('error', () => client.destroy())
+      const uplink = new Transform({
+        transform(chunk, encoding, done) {
+          // Optional serialization delay, only during game sampling.
+          if (meter.kbps) setTimeout(done, (chunk.length * 8) / meter.kbps, null, chunk)
+          else done(null, chunk)
+        },
+      })
+      uplink.on('data', (chunk) => {
+        meter.up += chunk.length
+      })
+      backend.on('data', (chunk) => {
+        meter.down += chunk.length
+      })
+      client.pipe(uplink).pipe(backend).pipe(client)
+    })
+    .listen(0, host)
+  await once(server, 'listening')
+  server.unref()
+  meter.addr = 'http://' + host + ':' + server.address().port
+  meter.close = () => server.close()
+  return meter
+}
+
+module.exports = async function profile(open, port, kbps) {
+  const [phoneWire, stageWire] = await Promise.all([relay(port), relay(port)])
+  try {
+    await measure(open, phoneWire, stageWire, kbps)
+  } finally {
+    phoneWire.close()
+    stageWire.close()
+  }
+}
+
+async function measure(open, phoneWire, stageWire, kbps) {
   const [admin, screen, p1, p2] = await Promise.all([
     open('/admin', 860, 840),
-    open('/screen', 1280, 720),
-    open('/play/p1', 844, 390),
+    open('/screen', 1280, 720, stageWire.addr),
+    open('/play/p1', 844, 390, phoneWire.addr),
     open('/play/p2', 390, 844),
   ])
   await admin.waitForSelector('#p1.on')
@@ -86,6 +135,9 @@ module.exports = async function profile(open) {
     ])
     // Count board paints per refresh, not RAF callbacks or raw message arrivals.
     const start = performance.now()
+    const up = phoneWire.up,
+      down = stageWire.down
+    phoneWire.kbps = kbps
     await Promise.all([stats(a), stats(s)])
     await delay(5000)
     const [phone, stage, ship, recv, idle] = await Promise.all([
@@ -96,6 +148,7 @@ module.exports = async function profile(open) {
       p2.evaluate(() => stream),
     ])
     const duration = (performance.now() - start) / 1000
+    phoneWire.kbps = 0
     const per = (n) => Math.round((n / duration) * 10) / 10
     const summary = ({ frames, ticks }) => ({
       draws: per(frames.length),
@@ -113,6 +166,9 @@ module.exports = async function profile(open) {
         phone: summary(phone),
         screen: summary(stage),
         packets: per(recv.length),
+        ...(kbps && { uplinkKbps: kbps, behindMs: Math.max(0, ship.at(-1)[1] - recv.at(-1)[2]) }),
+        phoneUp: per(phoneWire.up - up),
+        screenDown: per(stageWire.down - down),
         bytes: per(recv.reduce((n, a) => n + a[1], 0)),
         p95bytes: pct(
           recv.map((a) => a[1]),

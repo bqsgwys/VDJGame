@@ -311,6 +311,10 @@ export async function create(board, scene) {
     loot = [],
     x = 145,
     y = 134
+  const vx = () => 225 * (+!!keys.KeyD - +!!keys.KeyA)
+  const vy = () => 225 * (+!!keys.KeyS - +!!keys.KeyW)
+  const clampX = (n) => Math.max(46, Math.min(590, n))
+  const clampY = (n) => Math.max(86, Math.min(196, n))
   const sky = g.createLinearGradient(0, 0, 0, 165)
   sky.addColorStop(0, '#007df3')
   sky.addColorStop(0.69, '#69d9ff')
@@ -1236,11 +1240,11 @@ export async function create(board, scene) {
       x += (143 + S(t) * 53 - x) * d * 3
       y += Math.max(-208 * d, Math.min(208 * d, goal - y))
     } else if (!blast) {
-      x += d * 225 * (+!!keys.KeyD - +!!keys.KeyA)
-      y += d * 225 * (+!!keys.KeyS - +!!keys.KeyW)
+      x += d * vx()
+      y += d * vy()
     }
-    x = Math.max(46, Math.min(590, x))
-    y = Math.max(86, Math.min(196, y))
+    x = clampX(x)
+    y = clampY(y)
     noticeT -= d
     boost = Math.max(0, boost - d)
     if (!blast) power = Math.min(100, power + d * 1.02 * (boost > 0 ? 2 : 1))
@@ -1482,6 +1486,8 @@ export async function create(board, scene) {
       loot,
       x,
       y,
+      vx: blast ? 0 : vx(),
+      vy: blast ? 0 : vy(),
       serial,
       boost,
       notice,
@@ -1496,6 +1502,12 @@ export async function create(board, scene) {
       effect,
       begin,
     }),
+    project(s, dt) {
+      s.t += dt
+      s.x = clampX(s.x + s.vx * dt)
+      s.y = clampY(s.y + s.vy * dt)
+      if (s.blast > 0) s.blast = Math.max(0, s.blast - dt)
+    },
     restore(s) {
       ;({
         t,

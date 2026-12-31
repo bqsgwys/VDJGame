@@ -53,6 +53,10 @@ function createView(game) {
   function display(s) {
     if (!s || !game.valid(s)) return
     const old = previous
+    // Queued turns are important for takeover but do not move the snake.
+    // Let the current animation finish even if more directions arrive.
+    if (old && !old.ready && !old.paused && !s.ready && !s.paused && !s.ending &&
+        game.unchanged?.(s, old)) return
     previous = s
     const value = String(s.score).padStart(6, '0')
     if (value !== score.textContent) {
@@ -134,6 +138,7 @@ function play(game) {
   }
   function draw() {
     const frame = snapshot()
+    sdk.sendSnapshot(frame)
     view.display(frame)
     buttons.forEach(b => {
       const disabled = !canPlay() || (paused && !['finish', 'pause'].includes(b.id)) ||
@@ -145,7 +150,6 @@ function play(game) {
       if ($('pause').textContent !== label) $('pause').textContent = label
       $('pause').classList.toggle('primary', paused || ready)
     }
-    sdk.sendSnapshot(frame)
   }
   function finishRound(reason, time = elapsed()) {
     stopInput()
@@ -163,7 +167,7 @@ function play(game) {
     clearTimeout(timer)
     if (delay && canPlay() && !ready && !paused) timer = setTimeout(() => input('tick'), delay(state))
   }
-  function input(action) {
+  function input(action, steps = 1) {
     if (!canPlay()) return
     if (action === 'finish') return finishRound('done')
     if (action === 'pause' && delay) {
@@ -175,7 +179,15 @@ function play(game) {
       return
     }
     if (paused) return
-    const next = act(state, action)
+    // One pointer event can cross several columns. Apply each collision
+    // check, then paint and transmit only the resulting board.
+    let next = state
+    for (let i = 0; i < steps; i++) {
+      const moved = act(next, action)
+      if (next === moved) break
+      next = moved
+      if (next.end) break
+    }
     const starting = ready && game.starts(action)
     if (state === next && !starting) return
     if (starting) ready = false
@@ -188,7 +200,8 @@ function play(game) {
   finish.onclick = () => input('finish')
   for (const [key] of game.buttons) {
     const btn = $(key)
-    if (!game.repeat?.includes(key)) {
+    const repeats = game.repeat?.includes(key)
+    if (!repeats && !game.immediate?.includes(key)) {
       btn.onclick = () => input(key)
       continue
     }
@@ -196,6 +209,7 @@ function play(game) {
       if (e.button !== 0 || !e.isPrimary) return
       btn.setPointerCapture(e.pointerId)
       input(key)
+      if (!repeats) return
       clearTimeout(repeat)
       function held() {
         if (!canPlay() || paused) return

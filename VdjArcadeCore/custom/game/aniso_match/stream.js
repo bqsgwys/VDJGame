@@ -101,14 +101,23 @@ function flight(rows, dt, dx, dy) {
   return rows.map((b) => ({ ...b, x: b.x + (b[dx] ?? 540) * dt, y: b.y + b[dy] * dt }))
 }
 
-export function sample(a, b, f) {
+// A short interval after input is not a reliable velocity estimate. Where
+// available use the engine's presentation-only projection on a fresh copy.
+export function sample(a, b, f, project, seconds) {
   if (b.game === 'aniso_orbit') {
     if (a.beat > b.beat || b.beat - a.beat > 1.8) return b
+    if (project && b.transportPaused !== undefined) {
+      const s = { ...b }
+      project(s, seconds)
+      return s
+    }
     return blend(a, b, ['beat'], f)
   }
   if (a.wave !== b.wave || a.stage !== b.stage) return b
   if (b.game === 'aniso_tide') {
-    const s = blend(a, b, ['t', 'x', 'y', 'power'], f)
+    const velocity = project && Number.isFinite(b.vx) && Number.isFinite(b.vy)
+    const s = blend(a, b, velocity ? ['power'] : ['t', 'x', 'y', 'power'], f)
+    if (velocity) project(s, seconds)
     const dt = s.t - b.t
     s.en = actors(a.en, b.en, 'phase', f)
     if (a.loot.length === b.loot.length) s.loot = b.loot.map((v, i) => blend(a.loot[i], v, xy, f))
@@ -119,10 +128,14 @@ export function sample(a, b, f) {
     }
     return s
   }
-  const s = blend(a, b, ['clock', 'elapsed', 'camera', 'stageAge'], f)
-  s.H = blend(a.H, b.H, ['x', 'y', 'run'], f)
-  if (a.H.act && b.H.act && a.H.act.originTime === b.H.act.originTime) {
-    s.H.act = blend(a.H.act, b.H.act, ['age', 'u', 'swing'], Math.min(0, f))
+  const s = blend(a, b, project ? ['camera'] : ['clock', 'elapsed', 'camera', 'stageAge'], f)
+  if (project) {
+    s.H = { ...b.H }
+    project(s, seconds)
+  } else {
+    s.H = blend(a.H, b.H, ['x', 'y', 'run'], f)
+    if (a.H.act && b.H.act && a.H.act.originTime === b.H.act.originTime)
+      s.H.act = blend(a.H.act, b.H.act, ['age', 'u', 'swing'], Math.min(0, f))
   }
   s.E = actors(a.E, b.E, 'seed', f)
   const dt = s.clock - b.clock
@@ -131,7 +144,13 @@ export function sample(a, b, f) {
   return s
 }
 
-export function playback(paint) {
+// Use the game's elapsed time where possible: Edge advances in discrete
+// 1/120 s steps even when the sender's display refreshes at 144 Hz.
+function timestamp(s) {
+  const seconds = s.game === 'aniso_edge' ? s.elapsed : s.game === 'aniso_tide' ? s.t : undefined
+  return Number.isFinite(seconds) ? seconds * 1000 : s.survived_ms
+}
+export function playback(paint, project) {
   let prev, latest, received, offset, raf
   // One lost packet should not freeze playback. Orbit's beat advances at a
   // known tempo and can bridge a longer gap than a moving character.
@@ -142,35 +161,36 @@ export function playback(paint) {
   }
   function frame(now) {
     raf = undefined
-    const gap = latest.survived_ms - prev.survived_ms
-    // Small jitter buffer, capped prediction. If the phone goes away, snap
-    // back to its last confirmed board and stop scheduling frames.
+    const gap = timestamp(latest) - timestamp(prev)
+    // If the phone goes away, restore its last confirmed board and stop.
     if (now - received >= limit(latest)) {
       paint(latest)
       stop()
       return
     }
-    const age = now - offset - latest.survived_ms
+    const age = Math.max(0, now - offset - timestamp(latest))
     const rhythm = latest.game === 'aniso_orbit'
-    const f = rhythm
-      ? Math.max(0, Math.min(age, 215)) / gap
-      : Math.max(-1, Math.min((age - 32) / gap, 1.2, 75 / gap))
-    paint(sample(prev, latest, f))
+    const ahead = Math.min(age, rhythm ? 215 : 105)
+    // Limit unknown actor velocities separately from the known player speed.
+    const f = rhythm ? ahead / gap : Math.min(ahead / gap, 1.5, 75 / gap)
+    paint(sample(prev, latest, f, project, ahead / 1000))
     raf = requestAnimationFrame(frame)
   }
   function push(s) {
     const now = performance.now()
-    const gap = s.survived_ms - latest?.survived_ms
-    if (s.ready || s.paused || s.ending || !latest || gap <= 0 || gap > limit(s)) {
+    const gap = latest && timestamp(s) - timestamp(latest)
+    const idle = s.ready || s.paused || s.ending || s.transportPaused
+    if (idle || !latest || gap < 0 || gap > limit(s)) {
       stop()
       paint(s)
-      if (s.ready || s.paused || s.ending) return
+      if (idle) return
     }
     received = now
     // The two devices need not share a wall clock. Track the fastest recent
     // arrival and allow slow drift, ignoring transient Wi-Fi queueing.
-    offset = Math.min((offset ?? Infinity) + 0.5, now - s.survived_ms)
-    prev = latest
+    offset = Math.min((offset ?? Infinity) + 0.25, now - timestamp(s))
+    if (gap !== 0) prev = latest
+    else if (!prev) paint(s)
     latest = s
     if (prev && raf === undefined) raf = requestAnimationFrame(frame)
   }

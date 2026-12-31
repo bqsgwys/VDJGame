@@ -21,8 +21,8 @@ function draw(s) {
   return shapes[s.bag.pop()]
 }
 
-function fits(s, x, y, piece = s.piece) {
-  return cells(piece).every(([dx, dy]) => {
+function fits(s, x, y, points = cells(s.piece)) {
+  return points.every(([dx, dy]) => {
     const u = x + dx, v = y + dy
     return u >= 0 && u < cols && v >= 0 && v < rows && !s.grid[v * cols + u]
   })
@@ -46,9 +46,9 @@ export function create(seed) {
   return spawn({ grid, next: shapes[0], score: 0, lines: 0, drops: 0, rng: seed, bag: [] })
 }
 
-export function landing(s) {
+export function landing(s, points = cells(s.piece)) {
   let y = s.y
-  while (fits(s, s.x, y + 1)) y++
+  while (fits(s, s.x, y + 1, points)) y++
   return y
 }
 
@@ -79,9 +79,10 @@ export function act(s, key) {
     return fits(s, s.x, s.y + 1) ? { ...s, y: s.y + 1 } : lock(s, s.y)
   if (key === 'rotate') {
     const piece = [...s.piece[0]].map((_, x) => s.piece.map(row => row[x]).reverse().join(''))
+    const points = cells(piece)
     const y = Math.min(s.y, rows - piece.length)
     for (const dx of [0, -1, 1, -2, 2, -3])
-      if (fits(s, s.x + dx, y, piece)) return { ...s, piece, x: s.x + dx, y }
+      if (fits(s, s.x + dx, y, points)) return { ...s, piece, x: s.x + dx, y }
   }
   if (key === 'left' || key === 'right') {
     const x = s.x + (key === 'left' ? -1 : 1)

@@ -22,8 +22,8 @@ function settle() {
 }
 function select(i) {
   chosen = i
-  view.display({ ...state, chosen })
   publish()
+  view.display({ ...state, chosen })
 }
 
 // Send one self-contained snapshot per phase, not one per animation frame.
@@ -38,9 +38,9 @@ function move(pair, bpm = sdk.getTrack()?.bpm, before = state, index = 0) {
     busy = !!state.ms
     pending = busy ? { before, pair, bpm, index } : undefined
     index++
+    if (busy || !ending) publish()
     view.display(state, next)
     if (!busy && ending) settle()
-    else publish()
   }
   next()
 }

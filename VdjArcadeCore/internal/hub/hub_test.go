@@ -76,11 +76,24 @@ type browser struct {
 
 func (r *rig) connect(role string) *browser {
 	r.t.Helper()
-	ws, _, err := (&websocket.Dialer{Proxy: nil}).Dial(r.url+role, nil)
+	return r.dial(role, false)
+}
+func (r *rig) dial(role string, compress bool) *browser {
+	r.t.Helper()
+	ws, response, err := (&websocket.Dialer{EnableCompression: compress}).Dial(r.url+role, nil)
 	if err != nil {
 		r.t.Fatal(err)
 	}
 	r.t.Cleanup(func() { ws.Close() })
+	extensions := response.Header.Get("Sec-WebSocket-Extensions")
+	if compress && (!strings.Contains(extensions, "permessage-deflate") ||
+		!strings.Contains(extensions, "server_no_context_takeover") ||
+		!strings.Contains(extensions, "client_no_context_takeover")) {
+		r.t.Fatal("missing independent message compression", extensions)
+	}
+	if !compress && extensions != "" {
+		r.t.Fatal("unexpected extension", extensions)
+	}
 	b := &browser{Conn: ws, t: r.t}
 	for _, kind := range []string{"room_state", "show_state", "vdj_track", "obs_status", "vj_layout", "games_reloaded"} {
 		m := b.next()
@@ -168,6 +181,69 @@ func quiet[T any](t *testing.T, ch chan T) {
 	case <-time.After(50 * time.Millisecond):
 	}
 }
+func TestSoloUploadAcknowledgement(t *testing.T) {
+	r := setup(t)
+	screen := r.connect("screen")
+	phone := r.dial("p1", true)
+	phone.send("player_start_1p", data{})
+	round := phone.room(Playing).Round
+	for seq := uint64(1); seq <= 3; seq++ {
+		err := phone.WriteJSON(packet[any]{Type: "snapshot", Round: round, SnapshotSeq: seq, Data: data{"score": seq}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ack := phone.wait("snapshot_ack")
+		var got uint64
+		decode(t, ack, &got)
+		if got != seq || ack.Round != round || ack.From != "server" {
+			t.Fatal(ack)
+		}
+		m := screen.wait("snapshot")
+		if m.SnapshotSeq != 0 || strings.Contains(string(m.Data), "snapshot_seq") {
+			t.Fatal("transport metadata leaked into the game")
+		}
+	}
+}
+
+func TestCompressedSnapshotsAndDecodedSizeLimit(t *testing.T) {
+	r := setup(t)
+	phone := r.dial("p1", true)
+	screen, legacy := r.dial("screen", true), r.connect("screen")
+	phone.send("player_start_1p", data{})
+	phone.room(Playing)
+	const prefix = `{"type":"snapshot","data":{"score":17,"board":"`
+	const suffix = `"}}`
+	board := strings.Repeat("x", maxMessage-len(prefix)-len(suffix))
+	packet := prefix + board + suffix
+	if err := phone.WriteMessage(websocket.TextMessage, []byte(packet)); err != nil {
+		t.Fatal(err)
+	}
+	for _, client := range []*browser{screen, legacy} {
+		var got struct {
+			Board string
+			Score int
+		}
+		decode(t, client.wait("snapshot"), &got)
+		if got.Board != board || got.Score != 17 {
+			t.Fatal("truncated snapshot")
+		}
+	}
+	// The compressed payload is tiny. The inflated message, including
+	// trailing whitespace, crosses the limit by exactly one byte.
+	if err := phone.WriteMessage(websocket.TextMessage, []byte(packet+" ")); err != nil {
+		t.Fatal(err)
+	}
+	phone.SetReadDeadline(time.Now().Add(2 * time.Second))
+	for {
+		if _, _, err := phone.ReadMessage(); err != nil {
+			if !websocket.IsCloseError(err, websocket.CloseMessageTooBig) {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+}
+
 func TestAccessAndTakeover(t *testing.T) {
 	r := setup(t, func(c *config.Config) { c.HTTP.P1Key = "first"; c.HTTP.P2Key = "second"; c.HTTP.AdminPIN = "demo" })
 	for _, role := range []string{"p1", "p2&key=first", "admin&pin=wrong", "unknown"} {

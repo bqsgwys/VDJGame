@@ -6,7 +6,7 @@ import * as engine from './engine.js'
 const { cols, rows, cells, landing } = engine
 const background = field(cols, rows)
 const pieces = await matchPieces(96, { goldStar: true })
-let preview, previewKey, lastState, floor
+let preview, previewKey, lastState, floor, activeCells
 
 function setup(box) {
   const holder = document.createElement('div')
@@ -32,11 +32,12 @@ function paint(g, s, old, p) {
   paintNext(s)
   background(g)
   if (lastState !== s) {
-    floor = landing(s)
+    activeCells = cells(s.piece)
+    floor = landing(s, activeCells)
     lastState = s
   }
   g.save()
-  for (const [x, y] of cells(s.piece)) {
+  for (const [x, y] of activeCells) {
     g.beginPath()
     g.roundRect(s.x + x + .08, floor + y + .08, .84, .84, .16)
     g.fillStyle = '#83f6ff3b'
@@ -52,7 +53,7 @@ function paint(g, s, old, p) {
   })
   const fall = p < 1 && s.drops === old.drops ? (1 - p) * (s.y - old.y) : 0
   if (s.end !== 'stack') {
-    for (const [x, y, color] of cells(s.piece))
+    for (const [x, y, color] of activeCells)
       g.drawImage(pieces[color - 1], x + s.x, y + s.y - fall, 1, 1)
   }
   if (p < 1 && s.lines > old.lines) {
@@ -77,6 +78,7 @@ mount({
     ['drop','⤓','直落'], ['pause','开始']],
   keys: { ArrowLeft:'left', ArrowUp:'rotate', ArrowRight:'right', ArrowDown:'down', ' ':'drop', p:'pause' },
   repeat: ['left','right','down'],
+  immediate: ['rotate'],
   prompt: '满行消除 · 金星清列', promptY: .46,
   outcome: { stack:'堆到顶啦' },
   valid: s => s.grid?.length === rows * cols && s.piece?.length && s.next?.length,
@@ -93,7 +95,7 @@ mount({
       drag.moved = true
       drag.x += Math.sign(dx) * n * .8
       drag.y += dy
-      for (let i = 0; i < Math.min(n, cols); i++) input(dx > 0 ? 'right' : 'left')
+      input(dx > 0 ? 'right' : 'left', Math.min(n, cols))
     } else if (done && !drag.moved) input('rotate')
   }
 })

@@ -1200,9 +1200,17 @@ export async function create(board) {
     }
     return false
   }
-  function advance(a, d) {
-    a.age += d
-    const [start, end, , hitlist] = a.spec,
+  function restoreAction(a) {
+    if (a && !a.spec) {
+      a.cut = comboCuts[a.index]
+      a.spec = a.cut?.spec ?? timings[a.id]
+    }
+  }
+  // The stage can sample the authored pose on a private copy. All hit
+  // checks, input queues and transitions remain in the phone's advance().
+  function actionPose(hero, width) {
+    const a = hero.act
+    const [start, end] = a.spec,
       p = clamp(a.age / a.dur)
     let u = mix(start, end, p)
     if (a.id === 3) {
@@ -1214,11 +1222,11 @@ export async function create(board) {
     }
     if (a.id === 9) {
       const fall = clamp((a.age - 0.085) / (a.drop - 0.085))
-      H.y = ground - a.height * (1 - fall)
+      hero.y = ground - a.height * (1 - fall)
       u = a.age < a.drop ? mix(start, 1.389, a.age / a.drop) : mix(1.39, end, (a.age - a.drop) / 0.205)
       if (fall === 1) {
-        H.air = 0
-        H.v = 0
+        hero.air = 0
+        hero.v = 0
       }
     }
     a.u = u
@@ -1230,8 +1238,15 @@ export async function create(board) {
     if (a.id === 7) {
       m = 5
       const dx = pose(u).x - 376
-      H.x = limit(a.focus + (dx - 287) * a.dir * 0.7, 58, arena - 58)
-    } else H.x = limit(a.origin + step * a.len * a.dir, 55, arena - 55)
+      hero.x = limit(a.focus + (dx - 287) * a.dir * 0.7, 58, width - 58)
+    } else hero.x = limit(a.origin + step * a.len * a.dir, 55, width - 55)
+    return step
+  }
+  function advance(a, d) {
+    a.age += d
+    const step = actionPose(H, arena)
+    const hitlist = a.spec[3],
+      u = a.u
     const big = a.id === 7,
       wide = a.id === 6
     if ((wide && step > 0 && step < 1) || big) B = B.filter((b) => !big && abs(b.x - H.x) > 170)
@@ -1318,7 +1333,7 @@ export async function create(board) {
       }
       if (a.id === 3) fx('ring', H.x + 151 * a.dir, ground, shades[1], 0.34, 0, 1.3)
     }
-    if (p >= 1) H.act = null
+    if (a.age >= a.dur) H.act = null
   }
   function pilot() {
     let q = target()
@@ -2304,6 +2319,7 @@ export async function create(board) {
     },
     tick(dt) {
       accumulator += dt
+      if (accumulator < 1 / 120) return false
       while (accumulator >= 1 / 120) {
         tick(1 / 120)
         accumulator -= 1 / 120
@@ -2343,12 +2359,27 @@ export async function create(board) {
       tip,
       tipTime,
     }),
-    restore(s) {
-      if (s.H.act && !s.H.act.spec) {
-        const a = s.H.act
-        a.cut = comboCuts[a.index]
-        a.spec = a.cut?.spec ?? timings[a.id]
+    project(s, dt) {
+      s.elapsed += dt
+      dt = Math.max(0, dt - Math.max(0, s.frozen))
+      dt -= Math.min(dt, Math.max(0, s.slow)) * 0.57
+      s.clock += dt
+      s.stageAge += dt
+      const hero = s.H
+      if (hero.act) {
+        const a = (hero.act = { ...hero.act })
+        restoreAction(a)
+        a.age = Math.min(a.dur, a.age + dt)
+        actionPose(hero, s.arena)
+      } else if (hero.vx) {
+        hero.x = limit(hero.x + hero.vx * dt, 55, s.arena - 55)
+        if (hero.stun <= 0) hero.run += dt * 15
       }
+      if (hero.air && ![5, 7, 9].includes(hero.act?.id))
+        hero.y = limit(hero.y + (hero.v + 1285 * dt) * dt, 216, ground)
+    },
+    restore(s) {
+      restoreAction(s.H.act)
       ;({
         H,
         E,

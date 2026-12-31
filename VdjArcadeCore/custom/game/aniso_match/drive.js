@@ -73,28 +73,37 @@ export async function mount({ title, code, width, height, keys, help, create }) 
   const screen = playback((s) => {
     engine.restore(s)
     draw()
-  })
+  }, engine.project)
   let timer
   function publish(now = performance.now()) {
+    // Send a follow-up sooner if the network coalesces the input frame.
+    nextSend = now + (orbit ? 88 : dirty ? 30 : 61)
     dirty = false
-    nextSend = now + (orbit ? 88 : 61)
     const survived_ms = ending ? finalTime : Math.max(0, Math.floor(now - start))
     const state = { game, ready, paused, ending, survived_ms, ...engine.snapshot() }
     sdk.sendSnapshot(encode(state))
   }
   function frame(now) {
     if (!playing()) return
-    engine.tick(Math.max(0, Math.min(0.08, (now - last) / 1000)))
+    // The first RAF timestamp can predate the event which started this run.
+    now = Math.max(now, last)
+    const advanced = engine.tick(Math.min(0.08, (now - last) / 1000))
     last = now
-    draw()
-    if (phone && (now >= nextSend || dirty)) publish(now)
+    // At refresh rates above the physics rate an input may still be queued.
+    // Keep it dirty until its first simulated step, including on key release.
+    if (advanced !== false || (orbit && dirty)) {
+      if (phone && (now >= nextSend || dirty)) publish(now)
+      draw()
+    }
     raf = requestAnimationFrame(frame)
   }
-  function run() {
+  function run(fromKey = false) {
     paused = ready = false
     last = performance.now()
-    draw()
-    if (phone) publish()
+    if (!fromKey) {
+      if (phone) publish(last)
+      draw()
+    }
     cancelAnimationFrame(raf)
     raf = requestAnimationFrame(frame)
   }
@@ -104,8 +113,8 @@ export async function mount({ title, code, width, height, keys, help, create }) 
     cancelAnimationFrame(raf)
     paused = true
     releaseAll()
-    draw()
     publish()
+    draw()
   }
   function finish() {
     if (!active || ending) return
@@ -120,7 +129,7 @@ export async function mount({ title, code, width, height, keys, help, create }) 
   const valid = new Set(keys.map(([key]) => key))
   function press(key, pointer) {
     if (!active || ending || paused || !valid.has(key) || held.has(pointer)) return
-    if (ready) run()
+    if (ready) run(true)
     if (![...held.values()].includes(key)) engine.press(key)
     dirty = true
     held.set(pointer, key)
@@ -194,7 +203,7 @@ export async function mount({ title, code, width, height, keys, help, create }) 
   }
 
   function track(song) {
-    engine.track?.(song)
+    if (engine.track?.(song) && phone && playing()) dirty = true
     if (phone) {
       if (orbit) for (const k of ['Minus', 'Equal']) $(k).disabled = !!song.title
     } else {

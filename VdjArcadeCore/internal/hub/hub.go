@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"path/filepath"
@@ -94,6 +95,9 @@ func (p *peer) write() {
 		case item := <-p.out:
 			data := p.take(item)
 			p.ws.SetWriteDeadline(time.Now().Add(time.Second))
+			// Compress only after coalescing, outside the room lock. Tiny
+			// events and score-only messages cost less to send as-is.
+			p.ws.EnableWriteCompression(len(data) >= 384)
 			if p.ws.WriteMessage(websocket.TextMessage, data) != nil {
 				return
 			}
@@ -228,18 +232,21 @@ func (h *Hub) authorized(r *http.Request, role string) bool {
 	}
 	return want == "" || subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
+
+const maxMessage = 128 << 10
+
 func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	role := r.URL.Query().Get("role")
 	if !h.authorized(r, role) {
 		http.Error(w, "invalid role or access code", http.StatusForbidden)
 		return
 	}
-	upgrader := websocket.Upgrader{HandshakeTimeout: 3 * time.Second}
+	upgrader := websocket.Upgrader{HandshakeTimeout: 3 * time.Second, EnableCompression: role != "admin"}
 	ws, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
 	}
-	ws.SetReadLimit(128 << 10)
+	ws.SetReadLimit(maxMessage)
 	query := r.URL.Query()
 	p := &peer{role: role, ws: ws, out: make(chan *outbound, 96), done: make(chan struct{}), last: time.Now(),
 		pending: make(map[string]*outbound, 2), scoreOnly: query.Get("score_only") == "1"}
@@ -250,8 +257,24 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	defer h.leave(p)
 	go p.write()
 	for {
+		_, reader, err := ws.NextReader()
+		if err != nil {
+			return
+		}
+		// SetReadLimit counts wire bytes. Enforce the same limit on the
+		// inflated JSON, including trailing whitespace, before dispatch.
+		body := &io.LimitedReader{R: reader, N: maxMessage + 1}
+		decoder := json.NewDecoder(body)
 		var msg Message
-		if ws.ReadJSON(&msg) != nil {
+		err = decoder.Decode(&msg)
+		if err == nil && decoder.Decode(new(json.RawMessage)) != io.EOF {
+			return
+		}
+		if body.N == 0 {
+			p.close(websocket.CloseMessageTooBig)
+			return
+		}
+		if err != nil {
 			return
 		}
 		h.receive(p, msg)
@@ -282,8 +305,9 @@ func (h *Hub) join(p *peer, page string, resume bool) int {
 		// The usual snapshot messages still serve screens and spectators.
 		initial = struct {
 			RoomState
-			Resume json.RawMessage `json:"resume_snapshot,omitempty"`
-		}{h.room, h.snapshots[p.role]}
+			Resume         json.RawMessage `json:"resume_snapshot,omitempty"`
+			SnapshotWindow int             `json:"snapshot_window"`
+		}{h.room, h.snapshots[p.role], 2}
 	}
 	h.peers[p] = true
 	for _, v := range []struct {
