@@ -1,21 +1,8 @@
-import { image } from '../aniso_match/drive.js'
+import { image, surface } from '../aniso_match/drive.js'
 
-// The original 836 x 267 playfield and cut-ins from the supplied SP build.
-export async function create(board, scene) {
-  const hero = await image('./assets/pilot.png'),
-    ctx = scene.getContext('2d'),
-    tau = Math.PI * 2
-  scene.width = 1671
-  scene.height = 941
-  let rate = 140,
-    effect = -1,
-    begin = -10
-  function cue(i) {
-    effect = i
-    begin = t
-  }
-  const shipX = () => x,
-    shipY = () => y
+// Shared by the worker and the synchronous fallback. No DOM or game state.
+function cutIns(ctx, hero, driveIntro) {
+  const tau = Math.PI * 2
   const clamp = (v) => Math.min(1, Math.max(0, v)),
     ease = (v) => 1 - (1 - clamp(v)) ** 3
   function box(x, y, w, h, c) {
@@ -54,7 +41,7 @@ export async function create(board, scene) {
     ctx.fill()
     ctx.restore()
   }
-  function render(i, t) {
+  function render(i, t, x, y) {
     ctx.clearRect(0, 0, 1671, 941)
     ctx.save()
     if (i) {
@@ -63,7 +50,7 @@ export async function create(board, scene) {
       ctx.clip()
     }
     if (i === 0) burst((t * 3.9) / driveIntro)
-    if (i === 1) revive(t)
+    if (i === 1) revive(t, x * 2, y * 2 + 407)
     if (i === 2) warning(t)
     ctx.restore()
   }
@@ -126,7 +113,7 @@ export async function create(board, scene) {
     const enter = ease((t - 0.16) / 0.58),
       w = 1180 + 60 * t + 180 * sweep,
       x = 490 - (1 - enter) * 1050 - 150 * sweep
-    if (hero.naturalWidth) {
+    if (hero.width) {
       ctx.save()
       ctx.translate(x, 315)
       ctx.rotate(0.08 - 0.045 * t)
@@ -179,9 +166,8 @@ export async function create(board, scene) {
     ctx.restore()
     ctx.restore()
   }
-  function revive(t) {
+  function revive(t, x, y) {
     const p = t / 1.55,
-      [x, y] = [shipX() * 2, shipY() * 2 + 407],
       r = 130 * ease(t / 0.31) + 12
     ctx.globalAlpha = Math.min(1, t * 7, (1 - p) * 3)
     glow(x, y, 238, '#51fffbbb')
@@ -228,9 +214,120 @@ export async function create(board, scene) {
     label('⚠   W A R N I N G   ⚠', 0, 35, 96, 'white')
     ctx.restore()
   }
+  return render
+}
+
+function effectWorker(makePainter) {
+  let render, canvas
+  self.onmessage = ({ data }) => {
+    if (data.hero) {
+      canvas = new OffscreenCanvas(1671, 941)
+      render = makePainter(canvas.getContext('2d'), data.hero, data.duration)
+      self.postMessage(null)
+      return
+    }
+    render(...data)
+    const frame = canvas.transferToImageBitmap()
+    self.postMessage(frame, [frame])
+  }
+}
+
+// Only one render in flight. Never delay controls to finish an old cut-in.
+function effects(scene, hero, duration) {
+  const ctx = scene.getContext('2d')
+  const fallback = cutIns(ctx, hero, duration)
+  let worker,
+    ready = false,
+    busy = false,
+    latest,
+    current,
+    closed = false
+  function disable() {
+    worker?.terminate()
+    worker = null
+    ready = false
+    if (!closed && latest) fallback(...latest)
+  }
+  function dispatch() {
+    if (!latest || busy || latest === current) return
+    current = latest
+    busy = true
+    worker.postMessage(current)
+  }
+  async function start() {
+    if (!globalThis.Worker || !globalThis.OffscreenCanvas || !globalThis.createImageBitmap) return
+    const bitmap = await createImageBitmap(hero)
+    if (closed) {
+      bitmap.close()
+      return
+    }
+    // The game iframe has an opaque origin. Package only these two local
+    // functions, with no network access or application credentials.
+    const url = URL.createObjectURL(
+      new Blob(['(', effectWorker.toString(), ')(', cutIns.toString(), ')'], { type: 'text/javascript' }),
+    )
+    try {
+      worker = new Worker(url)
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+    worker.onerror = (e) => {
+      e.preventDefault()
+      disable()
+    }
+    worker.onmessage = ({ data }) => {
+      if (!worker) {
+        data?.close()
+        return
+      }
+      ready = true
+      busy = false
+      if (data) {
+        if (latest && latest[0] === current[0] && latest[1] >= current[1]) {
+          ctx.clearRect(0, 0, scene.width, scene.height)
+          ctx.drawImage(data, 0, 0)
+        }
+        data.close()
+      }
+      dispatch()
+    }
+    worker.postMessage({ hero: bitmap, duration }, [bitmap])
+  }
+  start().catch(disable)
+  return {
+    draw(i, t, x, y) {
+      if (i < 0) {
+        latest = null
+        return
+      }
+      if (!latest || latest[0] !== i || t < latest[1]) ctx.clearRect(0, 0, scene.width, scene.height)
+      latest = [i, t, x, y]
+      if (ready) dispatch()
+      else fallback(...latest)
+    },
+    dispose() {
+      closed = true
+      disable()
+    },
+  }
+}
+
+export async function create(board, scene) {
+  const hero = await image('./assets/pilot.png'),
+    tau = Math.PI * 2
+  scene.width = 1671
+  scene.height = 941
+  let rate = 140,
+    effect = -1,
+    begin = -10
+  function cue(i) {
+    effect = i
+    begin = t
+  }
   const driveIntro = 1.55,
     driveBeam = 1.35,
     driveTime = driveIntro + driveBeam
+  const fx = effects(scene, hero, driveIntro)
   let g = board.getContext('2d', { alpha: false })
   const ink = '#102550',
     white = '#fff',
@@ -322,9 +419,7 @@ export async function create(board, scene) {
   // Pre-render parallax scenery once. Only the layer offsets move per frame.
   function bake(w, h, paint) {
     const main = g,
-      layer = document.createElement('canvas')
-    layer.width = w
-    layer.height = h
+      layer = surface(w, h)
     g = layer.getContext('2d')
     paint()
     g = main
@@ -1258,7 +1353,8 @@ export async function create(board, scene) {
     if (!blast && fire <= 0 && (auto || keys.KeyJ)) {
       if (filtered && birdTime > 0) launchBird()
       else {
-        const target = en.filter((e) => e.x > x + 36).sort((a, b) => a.x - b.x)[0]
+        let target
+        for (const e of en) if (e.x > x + 36 && (!target || e.x < target.x)) target = e
         shots.push({
           green: filtered && greenTime > 0,
           x: x + 36,
@@ -1460,12 +1556,13 @@ export async function create(board, scene) {
       draw()
       const hidden = effect < 0 || t - begin >= [driveIntro, 1.55, 2.15][effect]
       if (scene.hidden !== hidden) scene.hidden = hidden
-      if (!scene.hidden) render(effect, t - begin)
+      fx.draw(hidden ? -1 : effect, t - begin, x, y)
       const button = document.getElementById('KeyC')
       if (button && button.getAttribute('aria-pressed') !== String(filtered))
         button.setAttribute('aria-pressed', String(filtered))
     },
     metric: () => ['WAVE', wave],
+    dispose: fx.dispose,
     points: () => score,
     snapshot: () => ({
       t,

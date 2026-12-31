@@ -398,7 +398,49 @@ async function run(){
   await screen.waitForFunction(id=>window.latest?.game==='aniso_'+id&&window.latest.ready,id);
   await frame.locator('#'+button).tap();
   await screen.waitForFunction(k=>!window.latest.ready&&window.latest[k]>.2,field);
-  if(id==='tide')assert(await screen.evaluate(()=>window.latest.filtered));
+  if(id==='tide'){
+   assert(await screen.evaluate(()=>window.latest.filtered));
+   await admin.waitForFunction(()=>document.querySelector('#perf-screen.online')&&
+     document.querySelector('#perf-p1.online')&&document.querySelector('#lag').textContent.includes('ms')&&
+     ['p1','screen'].every(k=>Number(document.querySelector('#perf-'+k+' b').textContent)>0)&&
+     /增量 [1-9]/.test(document.querySelector('#saved').textContent));
+   for(const width of [320,1250]){
+    await admin.setViewportSize({width,height:980});
+    assert(await admin.evaluate(()=>document.body.scrollWidth<=innerWidth));
+    await shot(admin,'monitor-'+width);
+   }
+   await admin.setViewportSize({width:390,height:844});
+   await frame.locator('#board').evaluate(async board=>{
+    const {create}=await import('./engine.js');
+    const native=window.Worker;
+    let bitmaps=0;
+    try{
+     for(const threaded of [true,false]){
+      window.Worker=threaded?class extends native{
+       constructor(...args){
+        super(...args);
+        this.addEventListener('message',e=>{if(e.data instanceof ImageBitmap)bitmaps++});
+       }
+      }:undefined;
+      const scene=document.createElement('canvas'),test=await create(board.cloneNode(),scene);
+      const state=test.snapshot();
+      try{
+       for(const effect of [0,1,2]){
+        const before=bitmaps;
+        test.restore({...state,t:.5,begin:0,effect});
+        test.draw();
+        for(let i=0;threaded&&bitmaps===before&&i<100;i++)await new Promise(r=>setTimeout(r,20));
+        if(threaded&&bitmaps===before)throw Error('missing worker effect '+effect);
+        const data=scene.getContext('2d').getImageData(0,0,scene.width,scene.height).data;
+        let visible=false;
+        for(let i=3;i<data.length;i+=100)if(data[i]){visible=true;break}
+        if(!visible)throw Error('empty special effect '+effect);
+       }
+      }finally{test.dispose()}
+     }
+    }finally{window.Worker=native}
+   });
+  }
   if(id==='orbit')assert.equal(await screen.evaluate(()=>window.latest.bpm),155);
   await phone.keyboard.down('KeyJ');await delay(650);await phone.keyboard.up('KeyJ');
   await shot(screen,id+'-live');

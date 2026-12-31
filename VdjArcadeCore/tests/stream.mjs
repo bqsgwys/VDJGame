@@ -119,6 +119,10 @@ assert.equal(scheduled.size, 0)
 const deck = playback((s) => frames.push(s))
 deck.push({ ...orbit, survived_ms: 0 })
 deck.push({ ...orbit, survived_ms: 88, beat: 0.276 })
+const nFrames = frames.length
+deck.push({ ...orbit, survived_ms: 30, beat: 0.16 }, true)
+assert.equal(frames.length, nFrames, 'delayed input rewound the beat')
+assert.equal(scheduled.size, 1, 'delayed input stopped playback')
 deck.push({ ...orbit, survived_ms: 100, beat: 0.3, transportPaused: true })
 assert.equal(frames.at(-1).beat, 0.3)
 assert.equal(scheduled.size, 0)
@@ -228,6 +232,135 @@ receive('room_state', { ...live, round: 5, mode: '2p' })
 for (let score = 0; score < 5; score++) net.send('snapshot', { score }, 5)
 assert.equal(sent.length, 11)
 assert.equal(sent.at(-1).snapshot_seq, undefined)
+
+// Binary keys/deltas have identical JSON semantics to old clients. Cover
+// Unicode, optional fields, long runs and out-of-order or missing bases.
+for (const script of ['snapshot', 'link']) {
+  vm.runInNewContext(readFileSync(new URL('../web/shared/' + script + '.js', import.meta.url), 'utf8'), {
+    window,
+    TextEncoder,
+    TextDecoder,
+    performance,
+    WebSocket: Socket,
+  })
+}
+const encoder = window.ArcadeCodec(),
+  decoder = window.ArcadeCodec()
+const data = {
+  score: 0,
+  title: '歌🎼',
+  grid: Array.from({ length: 420 }, (_, i) => i % 7),
+  label: 'x'.repeat(600),
+}
+const packet = (seq, board = data, round = 1) => ({ round, snapshot_seq: seq, data: board })
+const key = encoder.encode(packet(1), 0, false, true).slice().buffer
+const delta = encoder.encode(packet(4, { ...data, score: 123 }), 100, true, false).slice().buffer
+assert(delta.byteLength < key.byteLength / 3)
+assert.equal(decoder.decode(delta), undefined)
+assert.equal(JSON.stringify(decoder.decode(key).data), JSON.stringify(data))
+assert(decoder.decode(delta).urgent)
+assert.equal(decoder.decode(delta).data.score, 123)
+assert.equal(decoder.decode(delta.slice(0, -1)), undefined)
+for (let i = 5; i < 150; i++) {
+  const board = { ...data, score: i, title: '测试' + i, grid: data.grid.slice(i % 25) }
+  const bytes = encoder.encode(packet(i, board), i * 20, false, false)
+  const decoded = decoder.decode(bytes.slice().buffer)
+  assert.equal(JSON.stringify(decoded.data), JSON.stringify(board))
+}
+assert.equal(encoder.encode(packet(151, data, 2), 3000, false, false)[3] & 1, 0)
+assert.equal(encoder.encode(packet(152, { label: 'a'.repeat(66000) }, 2), 3001, false, false), undefined)
+const output = [],
+  levels = []
+const channel = window.ArcadeLink({ send: (b) => output.push(b.slice()) }, 'p1', (ms) => levels.push(ms))
+channel.room({ ...live, stream_version: 1 }, 123)
+for (let i = 1; i <= 16; i++) {
+  channel.send(packet(i, data, 3), false)
+  now += i <= 6 ? 75 : 5
+  channel.ack(i)
+}
+assert.deepEqual(levels, [31, 46, 65, 46])
+for (let i = 0; i < 10; i++) {
+  channel.send(packet(17 + i, data, 3), true)
+  channel.ack(17 + i)
+}
+assert.equal(channel.cadence(), 31)
+channel.room({ ...live, round: 4 }, 130)
+channel.send(packet(1, data, 4), false)
+assert.equal(typeof output.at(-1), 'string')
+assert.equal(JSON.parse(output.at(-1)).data.title, data.title)
+
+const reports = []
+const monitor = window.ArcadeLink(
+  {
+    readyState: 1,
+    send: (b) => {
+      if (typeof b === 'string') reports.push(JSON.parse(b))
+    },
+  },
+  'p1',
+  () => {},
+)
+monitor.room({ ...live, stream_version: 1 }, 123)
+monitor.send(packet(1, data, 3), false)
+monitor.draw(60)
+now += 550
+monitor.report(1)
+assert.equal(reports[0].data.frames, 1)
+assert.equal(reports[0].data.fps, 60)
+assert.equal(reports[0].data.rtt, null)
+now += 4
+monitor.read(JSON.stringify({ type: 'net_echo', data: reports[0].data.probe }))
+monitor.send(packet(2, data, 3), false)
+monitor.skip()
+monitor.room({ ...live, stream_version: 1, round: 4 }, 124)
+now += 550
+monitor.report(0)
+const stats = reports.at(-1).data
+assert.equal(stats.fps, 0)
+assert.equal(stats.rtt, 4)
+assert.equal(stats.frames + stats.deltas + stats.skipped, 0)
+assert.equal(reports.at(-1).round, 4)
+
+// Reusing a presentation row must not leak optional fields or drift.
+const pools = { shots: { items: [] }, balls: { items: [] }, effects: { items: [] } }
+const copied = sample(tide, moved, 0.5, undefined, 0.04, pools)
+const projected = copied.shots[0].x
+const again = sample(tide, moved, 0.5, undefined, 0.04, pools)
+assert.equal(again.shots[0], copied.shots[0])
+assert.equal(again.shots[0].x, projected)
+const simple = sample(moved, { ...moved, shots: [{ x: 4, y: 1, vy: 0 }] }, 0, undefined, 0, pools)
+assert(!('gravity' in simple.shots[0]))
+assert.equal(moved.shots[0].gravity, 850)
+assert.equal(moved.shots[0].x, 540)
+
+// Filling the ordinary window does not hold the first priority update.
+net.connect()
+socket.bufferedAmount = 0
+sent.length = 0
+receive('room_state', { ...live, snapshot_window: 2 })
+for (let i = 0; i < 3; i++) net.send('snapshot', { score: i }, 3)
+net.send('snapshot', { score: 3 }, 3, true)
+assert.deepEqual(
+  sent.map((p) => p.data.score),
+  [0, 1, 3],
+)
+net.send('snapshot', { score: 4 }, 3, true)
+assert.equal(sent.length, 3)
+receive('snapshot_ack', 1)
+assert.equal(sent.at(-1).data.score, 4)
+net.send('snapshot', { score: 6 }, 3, true, 6)
+net.send('snapshot', { score: 5 }, 3, false, 5)
+receive('snapshot_ack', 4)
+assert.equal(sent.at(-1).data.score, 6)
+assert.equal(sent.at(-1).snapshot_seq, 5, 'a stale frame consumed a sequence')
+net.send('snapshot', { score: 8, paused: true }, 3, false, 8)
+net.send('snapshot', { score: 7 }, 3, true, 7)
+receive('snapshot_ack', 6)
+assert.equal(sent.at(-1).data.paused, true)
+receive('room_state', { ...live, round: 4 })
+assert.equal(net.send('snapshot', { score: 9 }, 3, true, 9), false)
+net.send('snapshot', { score: 0 }, 4, false, 10)
+assert.equal(sent.at(-1).snapshot_seq, 1)
 console.log(
-  'Stream checks passed: standalone snapshots, jitter, pause, backlog, event ordering, round change',
+  'Stream checks passed: snapshots, jitter, backlog, ordering, binary deltas, priority, adaptation and legacy peers',
 )

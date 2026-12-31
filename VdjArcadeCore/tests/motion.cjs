@@ -118,11 +118,15 @@ module.exports = async function motion(open, jitter) {
     await admin.selectOption('#games', 'aniso_' + game)
     await phone.getByText(title, { exact: true }).waitFor()
     await phone.locator('#solo').click()
-    await a.locator('#pause').click()
-    await s.getByText('P1 · PLAY').waitFor()
+    // Controls exist before assets and the initial state arrive. Starting
+    // too soon would time the first key as a cold launch without a baseline.
+    for (const frame of [a, s]) await frame.getByText('等待开始', { exact: true }).waitFor()
     const boards = [a, s].map((frame) => frame.locator('#board'))
     await Promise.all(boards.map((board) => board.evaluate(probe, game)))
+    await a.locator('#pause').click()
+    await a.getByText('暂停', { exact: true }).waitFor()
     await delay(240)
+    for (const board of boards) assert(await board.evaluate(() => samples.length > 0), 'missing start position')
     const moves = await boards[0].evaluate(exercise, game)
     const [player, stage] = await Promise.all(
       boards.map(async (board) => summarize(await board.evaluate(() => samples), moves, game === 'orbit')),

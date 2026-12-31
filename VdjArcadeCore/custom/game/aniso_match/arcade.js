@@ -80,6 +80,7 @@ function createView(game) {
       const p = duration ? Math.min(1, Math.max(0, (now - start) / duration)) : 1
       g.clearRect(0, 0, cols, rows)
       game.paint(g, s, old, p)
+      sdk.presented?.()
       if (message) {
         const size = cols / 21
         g.save()
@@ -136,9 +137,9 @@ function play(game) {
     clearTimeout(repeat)
     drag = null
   }
-  function draw() {
+  function draw(priority = false) {
     const frame = snapshot()
-    sdk.sendSnapshot(frame)
+    sdk.sendSnapshot(frame,priority)
     view.display(frame)
     buttons.forEach(b => {
       const disabled = !canPlay() || (paused && !['finish', 'pause'].includes(b.id)) ||
@@ -194,7 +195,7 @@ function play(game) {
     const resetClock = starting || action === 'tick' || next.drops !== state.drops
     state = next
     if (state.end) return finishRound(state.end)
-    draw()
+    draw(action !== 'tick')
     if (resetClock) schedule()
   }
   finish.onclick = () => input('finish')

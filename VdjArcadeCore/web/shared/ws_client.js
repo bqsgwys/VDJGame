@@ -12,24 +12,27 @@
   let ws, tries = 0, heartbeat, superseded = false, toastTimer;
   // Under upload pressure, keep only the newest unsent board. Never queue
   // an action behind obsolete frames, or leak a board to another session.
-  let pending,flushTimer;
+  let pending,flushTimer,link,reportTimer,urgent=false;
   // bufferedAmount cannot see a backlog in the OS or access point. A new
   // server advertises a small window on join; old servers need no ACKs.
-  let flowRound=0,windowSize=0,sent=0,confirmed=0;
+  let playingRound=0,flowRound=0,windowSize=0,sent=0,confirmed=0,latestCapture=0;
   function clearPending(){
     clearTimeout(flushTimer);
     pending=flushTimer=null;
+    urgent=false;
   }
   function flush(force=false){
     if(!pending)return;
     if(ws?.readyState!==WebSocket.OPEN)return clearPending();
-    if(!force&&flowRound&&sent-confirmed>=windowSize)return;
+    // Reserve one additional in-flight slot for the latest real input.
+    if(!force&&flowRound&&sent-confirmed>=windowSize+(urgent?1:0))return;
     if(!force&&ws.bufferedAmount>0){
       if(!flushTimer)flushTimer=setTimeout(()=>{flushTimer=null;flush()},8);
       return;
     }
     if(flowRound&&pending.round===flowRound)pending.snapshot_seq=++sent;
-    ws.send(JSON.stringify(pending));
+    if(link)link.send(pending,urgent);
+    else ws.send(JSON.stringify(pending));
     clearPending();
   }
   function emit(type, data, raw) {
@@ -72,6 +75,8 @@
     const url = new URL('/ws',location.href);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     url.searchParams.set('role',role);
+    const stream=window.ArcadeLink&&window.ArcadeCodec;
+    if(stream)url.searchParams.set('stream','1');
     if(page){
       url.searchParams.set('page',page);
       url.searchParams.set('score_only','1');
@@ -79,23 +84,31 @@
     }
     if (key) url.searchParams.set(field,key);
     const client = ws = new WebSocket(url);
-    flowRound=windowSize=sent=confirmed=0;
+    client.binaryType='arraybuffer';
+    link=stream&&window.ArcadeLink(client,role,ms=>emit('cadence',ms));
+    clearInterval(reportTimer);
+    if(link)reportTimer=setInterval(()=>link.report(sent-confirmed+Number(!!pending)),1000);
+    playingRound=flowRound=windowSize=sent=confirmed=0;
     let joined=false;
     client.onopen=()=>{tries=0;emit('connected',true)};
     client.onmessage=ev=>{
       if(client!==ws)return;
-      const packet = JSON.parse(ev.data);
+      const packet = link?link.read(ev.data):JSON.parse(ev.data);
+      if(!packet)return;
       if(packet.type==='snapshot_ack'){
         if(packet.round===flowRound&&packet.data>confirmed&&packet.data<=sent){
           confirmed=packet.data;
+          link?.ack(confirmed);
           flush();
         }
         return;
       }
       if(packet.type==='room_state'){
         const state=packet.data;
+        link?.room(state,packet.ts);
         if(!joined&&page)windowSize=state.snapshot_window||0;
-        const live=windowSize&&state.phase==='PLAYING'&&state.mode==='1p'?state.round:0;
+        playingRound=state.phase==='PLAYING'?state.round:0;
+        const live=windowSize&&state.mode==='1p'?playingRound:0;
         if(flowRound!==live){flowRound=live;sent=confirmed=0}
         if(pending&&(state.phase!=='PLAYING'||pending.round!==state.round))clearPending();
       }
@@ -111,6 +124,8 @@
       if (ws!==client) return;
       clearPending();
       clearInterval(heartbeat);
+      clearInterval(reportTimer);
+      link=null;
       emit('connected',false);
       if (ev.code===4001) {
         superseded=true;
@@ -131,16 +146,29 @@
   const api=window.ArcadeSocket={
     role,toast,connect,
     on(type,fn){if(!sinks.has(type))sinks.set(type,[]);sinks.get(type).push(fn)},
-    send(type,data,round=0){
+    cadence:()=>link?.cadence()||0,
+    painted:n=>link?.draw(n),
+    send(type,data,round=0,priority=false,capture=0){
       if(ws?.readyState!==WebSocket.OPEN){if(type!=='heartbeat')toast('连接中，请稍后再试');return false}
       if(type==='snapshot'){
         if(!data||typeof data!=='object'||Array.isArray(data))return false;
+        // Capture order belongs to the host page, not the ACK window. A
+        // delayed callback must not replace a newer input or paused board.
+        if(capture){
+          if(!playingRound||round!==playingRound)return false;
+          if(capture<=latestCapture){link?.skip(false);return true}
+          latestCapture=capture;
+        }
+        if(pending)link?.skip();
+        urgent=urgent||priority===true;
         pending={type,data,round};
         flush(data.ending||data.paused||data.ready);
         return true;
       }
       if(type==='game_event')flush(true);
-      ws.send(JSON.stringify({type,data,round}));return true;
+      const payload=JSON.stringify({type,data,round});
+      if(link)link.write(payload);else ws.send(payload);
+      return true;
     }
   };
 })();

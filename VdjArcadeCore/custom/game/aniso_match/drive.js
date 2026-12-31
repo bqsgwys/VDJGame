@@ -9,6 +9,19 @@ function text(id, value) {
   if (el.textContent !== String(value)) el.textContent = value
 }
 
+export function surface(width, height) {
+  if (globalThis.OffscreenCanvas) {
+    try {
+      const layer = new OffscreenCanvas(width, height)
+      if (layer.getContext('2d')) return layer
+    } catch {}
+  }
+  const layer = document.createElement('canvas')
+  layer.width = width
+  layer.height = height
+  return layer
+}
+
 export async function image(path) {
   const img = new Image()
   img.crossOrigin = 'anonymous'
@@ -33,7 +46,7 @@ export async function mount({ title, code, width, height, keys, help, create }) 
   const stats =
     '<footer><div><small>SCORE</small><strong id="score">000000</strong></div><div><small id="metric"></small><strong id="count"></strong></div></footer>'
   const controls =
-    '<nav></nav><div class="actions"><button id="pause">开始</button><button id="finish">结束结算</button></div>'
+    '<nav></nav><div class="actions"><button id="pause" disabled>开始</button><button id="finish" disabled>结束结算</button></div>'
   document.querySelector('main').innerHTML = phone
     ? heading + stats + canvas + '<p>' + help + '</p>' + controls
     : '<section><div class="brand"><div id="logo" aria-label="ANISO-DRIVE SP"></div><time></time></div>' +
@@ -61,6 +74,7 @@ export async function mount({ title, code, width, height, keys, help, create }) 
   const digits = (n) => String(n).padStart(6, '0')
   function draw() {
     engine.draw()
+    sdk.presented?.()
     text('score', digits(engine.points()))
     const [label, value] = engine.metric()
     text('metric', label)
@@ -77,11 +91,14 @@ export async function mount({ title, code, width, height, keys, help, create }) 
   let timer
   function publish(now = performance.now()) {
     // Send a follow-up sooner if the network coalesces the input frame.
-    nextSend = now + (orbit ? 88 : dirty ? 30 : 61)
+    const interval = sdk.sendInterval?.()
+    const priority = dirty
+    const normal = interval ? (orbit ? interval * 1.45 : interval) : orbit ? 88 : 61
+    nextSend = now + (priority ? Math.min(normal, 28) : normal)
     dirty = false
     const survived_ms = ending ? finalTime : Math.max(0, Math.floor(now - start))
     const state = { game, ready, paused, ending, survived_ms, ...engine.snapshot() }
-    sdk.sendSnapshot(encode(state))
+    sdk.sendSnapshot(encode(state), priority)
   }
   function frame(now) {
     if (!playing()) return
@@ -235,6 +252,7 @@ export async function mount({ title, code, width, height, keys, help, create }) 
         paused = !ready
         if (saved.ending) return finish()
       }
+      $('pause').disabled = $('finish').disabled = false
       draw()
       publish()
     } else {
@@ -247,15 +265,16 @@ export async function mount({ title, code, width, height, keys, help, create }) 
       if (demo) run()
     }
   })
-  sdk.onPlayerSnapshot((player, s) => {
+  sdk.onPlayerSnapshot((player, s, urgent) => {
     if (phone || !active || demo || player !== slot || s?.game !== game) return
     ready = s.ready
     paused = s.paused
     const state = decode(s)
-    if (state) screen.push(state)
+    if (state) screen.push(state, urgent)
   })
   function stop() {
     active = false
+    engine.dispose?.()
     screen.stop()
     cancelAnimationFrame(raf)
     clearInterval(timer)

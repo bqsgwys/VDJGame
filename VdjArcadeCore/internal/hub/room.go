@@ -124,7 +124,7 @@ func (h *Hub) player(p *peer, msg Message, now time.Time) {
 			h.send(p, wire("snapshot_ack", "server", msg.SnapshotSeq, h.room.Round))
 		}
 		// An idle phone can display the active player's score, but cannot write.
-		h.relay(p, msg.Type, msg.Data)
+		h.relay(p, msg)
 	case "game_event":
 		var evt struct {
 			Kind string `json:"kind"`
@@ -137,7 +137,7 @@ func (h *Hub) player(p *peer, msg Message, now time.Time) {
 		switch evt.Kind {
 		case "attack":
 			if h.room.Mode == "2p" {
-				h.relay(p, msg.Type, msg.Data)
+				h.relay(p, msg)
 			}
 		case "claim_seq":
 			if evt.Seq == nil || *evt.Seq != h.room.Seq {
@@ -174,10 +174,15 @@ func (h *Hub) spectatorScore(p *peer, slot string, data json.RawMessage) bool {
 	return true
 }
 
-func (h *Hub) relay(p *peer, kind string, data json.RawMessage) {
+func (h *Hub) relay(p *peer, msg Message) {
+	kind, data := msg.Type, msg.Data
 	var packet []byte
 	for other := range h.peers {
 		if other != p && (other.role == "screen" || other.role == "p1" || other.role == "p2") {
+			if msg.frame != nil && other.binary && other.role == "screen" {
+				other.queue(data, p.role, msg.frame)
+				continue
+			}
 			if kind == "snapshot" && h.spectatorScore(other, p.role, data) {
 				continue
 			}

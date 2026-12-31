@@ -12,8 +12,8 @@ let chosen = -1,
   busy = false
 const elapsed = () => Math.max(0, Math.floor(performance.now() - start))
 
-function publish() {
-  sdk.sendSnapshot({ ...state, chosen, pending, ending, survived_ms: result?.survived_ms ?? elapsed() })
+function publish(priority = false) {
+  sdk.sendSnapshot({ ...state, chosen, pending, ending, survived_ms: result?.survived_ms ?? elapsed() },priority)
 }
 function settle() {
   result = { score: state.score, survived_ms: elapsed(), reason: 'done' }
@@ -22,7 +22,7 @@ function settle() {
 }
 function select(i) {
   chosen = i
-  publish()
+  publish(true)
   view.display({ ...state, chosen })
 }
 
@@ -38,7 +38,7 @@ function move(pair, bpm = sdk.getTrack()?.bpm, before = state, index = 0) {
     busy = !!state.ms
     pending = busy ? { before, pair, bpm, index } : undefined
     index++
-    if (busy || !ending) publish()
+    if (busy || !ending) publish(index === 1)
     view.display(state, next)
     if (!busy && ending) settle()
   }

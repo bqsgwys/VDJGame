@@ -30,6 +30,22 @@
   <div class="now"><small id="source">VDJ 自动</small><b id="autoTitle">等待曲目</b><span id="autoBPM"></span></div>
   <form id="trackForm"><input aria-label="覆盖歌名" id="title" maxlength="180" placeholder="手动歌名，留空即跟随 VDJ"><div class="pair"><input aria-label="覆盖歌手" id="artist" placeholder="歌手" maxlength="140"><input id="bpm" aria-label="覆盖 BPM" placeholder="BPM" type="number" min="1" step="any"></div><button>应用歌曲覆盖</button></form>
 </section>
+<section class="card monitor" aria-labelledby="monitorTitle">
+  <div class="heading"><h2 id="monitorTitle">实时性能</h2><b class="pill" id="quality">等待采样</b></div>
+  <div class="metrics">
+    <div class="metric labels"><span>设备</span><span>FPS</span><span>往返</span><span>抖动</span><span>积压</span></div>
+    <div class="metric" id="perf-p1"><span>P1</span><b>—</b><b>—</b><b>—</b><b>—</b></div>
+    <div class="metric" id="perf-p2"><span>P2</span><b>—</b><b>—</b><b>—</b><b>—</b></div>
+    <div class="metric" id="perf-screen"><span>大屏</span><b>—</b><b>—</b><b>—</b><b>—</b></div>
+  </div>
+  <div class="rates">
+    <div>手机上行<strong id="upload">—</strong></div>
+    <div>大屏下行<strong id="download">—</strong></div>
+    <div>画面落后<strong id="lag">—</strong></div>
+  </div>
+  <div class="row flow"><span id="pace">暂无对局</span><span id="saved"></span></div>
+  <small>往返与抖动单位为 ms，流量按压缩前统计。画面落后为接收端估算值。</small>
+</section>
 <details class="card debug">
 <summary>调试与维护 <b id="alerts" hidden></b></summary>
 <div class="tools">
@@ -48,4 +64,4 @@
 <dialog id="roster"><div class="heading"><h2>编辑 DJ 名单</h2><button class="link" id="closeList">完成</button></div>
 <div id="members"></div>
 <form id="addForm"><input id="memberName" placeholder="DJ 名称" aria-label="添加 DJ" maxlength="90" required><input id="memberSub" placeholder="副标题" aria-label="添加副标题" maxlength="120"><button>添加 DJ</button></form></dialog>
-<script src="/shared/ws_client.js"></script><script src="/admin/admin.js"></script></body></html>
+<script src="/shared/ws_client.js"></script><script src="/admin/monitor.js"></script><script src="/admin/admin.js"></script></body></html>

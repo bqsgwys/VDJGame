@@ -1,4 +1,4 @@
-import { image } from '../aniso_match/drive.js'
+import { image, surface } from '../aniso_match/drive.js'
 
 // Load the original art once before preparing the sprite canvases.
 export async function create(board) {
@@ -1694,18 +1694,14 @@ export async function create(board) {
     if (j === 6) slice(((a.origin - H.x) * a.dir) / 2, -78, -0.043, 341, (u - 0.19) * 1.36, gold)
     g.restore()
   }
-  const terrain = document.createElement('canvas')
+  const terrain = surface(1360, 766)
   function bake() {
-    terrain.width = 1360
-    terrain.height = 766
     terrain.getContext('2d').drawImage(city, 0, 0, 1360, 766)
   }
   // Draw the two new panoramas once. Camera movement shifts the near rail separately.
   const layers = []
   function panorama(id) {
-    const b = document.createElement('canvas')
-    b.width = 1720
-    b.height = 580
+    const b = surface(1720, 580)
     const c = b.getContext('2d'),
       port = id === 1
     const box = (x, y, w, h, color) => {

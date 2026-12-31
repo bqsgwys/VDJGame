@@ -1,4 +1,4 @@
-import { image } from '../aniso_match/drive.js'
+import { image, surface } from '../aniso_match/drive.js'
 
 export async function create(board) {
   const cheerSheet = await image('../aniso_match/assets/cheer.png')
@@ -197,9 +197,7 @@ export async function create(board) {
   // Pre-render parallax scenery once. Only the layer offsets move per frame.
   function bake(w, h, paint) {
     const main = g,
-      layer = document.createElement('canvas')
-    layer.width = w
-    layer.height = h
+      layer = surface(w, h)
     g = layer.getContext('2d')
     paint()
     g = main

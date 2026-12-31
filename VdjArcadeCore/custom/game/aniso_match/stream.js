@@ -97,13 +97,34 @@ function actors(old, rows, id, f) {
     ),
   )
 }
-function flight(rows, dt, dx, dy) {
-  return rows.map((b) => ({ ...b, x: b.x + (b[dx] ?? 540) * dt, y: b.y + b[dy] * dt }))
+// Reuse presentation objects only. The phone and retained snapshots never
+// own the writable rows. Refill optional fields once per incoming packet.
+function borrow(rows, pool) {
+  if (!pool) return rows.map((b) => ({ ...b }))
+  if (pool.source !== rows) {
+    pool.source = rows
+    for (let i = 0; i < rows.length; i++) {
+      const obj = (pool.items[i] ??= {})
+      for (const key in obj) if (!Object.hasOwn(rows[i], key)) delete obj[key]
+      Object.assign(obj, rows[i])
+    }
+    pool.visible = pool.items.slice(0, rows.length)
+  }
+  return pool.visible
+}
+function flight(rows, dt, dx, dy, pool) {
+  const out = borrow(rows, pool)
+  for (let i = 0; i < rows.length; i++) {
+    const b = rows[i]
+    out[i].x = b.x + (b[dx] ?? 540) * dt
+    out[i].y = b.y + b[dy] * dt + (b.gravity || 0) * dt * dt * 0.5
+  }
+  return out
 }
 
 // A short interval after input is not a reliable velocity estimate. Where
 // available use the engine's presentation-only projection on a fresh copy.
-export function sample(a, b, f, project, seconds) {
+export function sample(a, b, f, project, seconds, pools) {
   if (b.game === 'aniso_orbit') {
     if (a.beat > b.beat || b.beat - a.beat > 1.8) return b
     if (project && b.transportPaused !== undefined) {
@@ -122,9 +143,10 @@ export function sample(a, b, f, project, seconds) {
     s.en = actors(a.en, b.en, 'phase', f)
     if (a.loot.length === b.loot.length) s.loot = b.loot.map((v, i) => blend(a.loot[i], v, xy, f))
     if (!b.blast) {
-      s.shots = flight(b.shots, dt, 'vx', 'vy')
-      s.balls = flight(b.balls, dt, 'vx', 'vy')
-      s.bits = b.bits.map((v) => ({ ...v, l: v.l - dt }))
+      s.shots = flight(b.shots, dt, 'vx', 'vy', pools?.shots)
+      s.balls = flight(b.balls, dt, 'vx', 'vy', pools?.balls)
+      s.bits = borrow(b.bits, pools?.effects)
+      for (let i = 0; i < s.bits.length; i++) s.bits[i].l = b.bits[i].l - dt
     }
     return s
   }
@@ -139,8 +161,9 @@ export function sample(a, b, f, project, seconds) {
   }
   s.E = actors(a.E, b.E, 'seed', f)
   const dt = s.clock - b.clock
-  s.B = flight(b.B, dt, 'dx', 'dy')
-  s.V = b.V.map((v) => ({ ...v, time: Math.max(0, Math.min(v.life, v.time - dt)) }))
+  s.B = flight(b.B, dt, 'dx', 'dy', pools?.shots)
+  s.V = borrow(b.V, pools?.effects)
+  for (let i = 0; i < s.V.length; i++) s.V[i].time = Math.max(0, Math.min(b.V[i].life, b.V[i].time - dt))
   return s
 }
 
@@ -152,39 +175,54 @@ function timestamp(s) {
 }
 export function playback(paint, project) {
   let prev, latest, received, offset, raf
+  const pools = { shots: { items: [] }, balls: { items: [] }, effects: { items: [] } }
+  let jitter = 0,
+    lastPaint = -Infinity
   // One lost packet should not freeze playback. Orbit's beat advances at a
   // known tempo and can bridge a longer gap than a moving character.
   const limit = (s) => (s.game === 'aniso_orbit' ? 245 : 185)
   function stop() {
     cancelAnimationFrame(raf)
     prev = latest = offset = raf = undefined
+    jitter = 0
+    lastPaint = -Infinity
   }
   function frame(now) {
     raf = undefined
-    const gap = timestamp(latest) - timestamp(prev)
     // If the phone goes away, restore its last confirmed board and stop.
     if (now - received >= limit(latest)) {
       paint(latest)
       stop()
       return
     }
+    if (now > lastPaint) render(now)
+    raf = requestAnimationFrame(frame)
+  }
+  function render(now) {
+    const gap = timestamp(latest) - timestamp(prev)
     const age = Math.max(0, now - offset - timestamp(latest))
     const rhythm = latest.game === 'aniso_orbit'
     const ahead = Math.min(age, rhythm ? 215 : 105)
-    // Limit unknown actor velocities separately from the known player speed.
-    const f = rhythm ? ahead / gap : Math.min(ahead / gap, 1.5, 75 / gap)
-    paint(sample(prev, latest, f, project, ahead / 1000))
-    raf = requestAnimationFrame(frame)
+    // A stable LAN needs no interpolation delay. Absorb jitter only for
+    // remote actors and camera motion, never the hero or beat clock.
+    const reserve = Math.min(gap * 0.65, 18, Math.max(0, jitter - 3))
+    const f = rhythm ? ahead / gap : Math.min((ahead - reserve) / gap, 1.5, 75 / gap)
+    paint(sample(prev, latest, f, project, ahead / 1000, pools))
+    lastPaint = now
   }
-  function push(s) {
+  function push(s, urgent = false) {
     const now = performance.now()
     const gap = latest && timestamp(s) - timestamp(latest)
     const idle = s.ready || s.paused || s.ending || s.transportPaused
+    // A late board from a previous host must not rewind the running clock.
+    // A fresh start, pause, takeover or result still resets prediction.
+    if (!idle && latest && s.survived_ms < latest.survived_ms) return
     if (idle || !latest || gap < 0 || gap > limit(s)) {
       stop()
       paint(s)
       if (idle) return
     }
+    if (latest && gap > 0) jitter += 0.2 * (Math.min(80, Math.abs(now - received - gap)) - jitter)
     received = now
     // The two devices need not share a wall clock. Track the fastest recent
     // arrival and allow slow drift, ignoring transient Wi-Fi queueing.
@@ -192,6 +230,7 @@ export function playback(paint, project) {
     if (gap !== 0) prev = latest
     else if (!prev) paint(s)
     latest = s
+    if (prev && urgent) render(now)
     if (prev && raf === undefined) raf = requestAnimationFrame(frame)
   }
   return { push, stop }

@@ -7,11 +7,21 @@
   const events=new Map();
   function on(event){return fn=>{if (!events.has(event))events.set(event,new Set());events.get(event).add(fn);return ()=>events.get(event).delete(fn)}}
   function fire(event,...args){for(const fn of events.get(event)||[])fn(...args)}
-  function send(type,data){
-    if(!offline)parent.postMessage({vdjArcade:1,type,data},'*');
+  let interval=0,draws=0,lastDraw,lastReport;
+  function presented(){
+    if(offline)return;
+    const t=document.timeline?.currentTime??performance.now();
+    if(lastDraw===t)return;
+    if(lastDraw===undefined||t-lastDraw>1000){draws=0;lastDraw=lastReport=t;return}
+    draws++;lastDraw=t;
+    const elapsed=t-lastReport;
+    if(elapsed>=500){send('painted',Math.round(1000*draws/elapsed));draws=0;lastReport=t}
+  }
+  function send(type,data,priority=false){
+    if(!offline)parent.postMessage({vdjArcade:1,type,data,priority},'*');
     else if(type==='game_event'&&data.kind==='finish')fire('end',data);
   }
-  function input(type,data){if(ctx.role!=='screen'&&ctx.phase==='PLAYING')send(type,data)}
+  function input(type,data,priority){if(ctx.role!=='screen'&&ctx.phase==='PLAYING')send(type,data,priority)}
   const clamp=(v,min,max)=>Math.min(max,Math.max(min,v));
   function measure(){
     raf=0;
@@ -62,7 +72,8 @@
       case 'track':track=data;fire('track',data);break;
       case 'show':show=data;fire('show',data);break;
       case 'event':fire('event',data);break;
-      case 'snapshot':fire('snapshot',data.slot,data.data);break;
+      case 'cadence':interval=data;break;
+      case 'snapshot':fire('snapshot',data.slot,data.data,data.urgent);break;
       case 'opponent':fire('opponent',data);break;
       case 'end':ctx.phase='RESULT';fire('end',data);break;
       case 'reset':if(started){started=false;ctx.phase='STANDBY';fire('reset')}break;
@@ -87,7 +98,8 @@
     },
     onStart:on('start'),onTrack:on('track'),onShowState:on('show'),onGameEvent:on('event'),
     onEnd:on('end'),onReset:on('reset'),onPlayerSnapshot:on('snapshot'),onOpponentSnapshot:on('opponent'),
-    sendSnapshot:data=>input('snapshot',data),
+    presented,sendInterval:()=>interval,
+    sendSnapshot:(data,priority)=>input('snapshot',data,priority),
     sendAttack:data=>{if(ctx.mode==='2p')input('game_event',{...data,kind:'attack'})},
     claimSeq:seq=>input('game_event',{kind:'claim_seq',seq}),
     finish:data=>input('game_event',{...data,kind:'finish'}),

@@ -21,6 +21,7 @@ type packet[T any] struct {
 	Data        T      `json:"data"`
 	Round       uint64 `json:"round,omitempty"`
 	SnapshotSeq uint64 `json:"snapshot_seq,omitempty"`
+	frame       *binaryFrame
 }
 
 type Message = packet[json.RawMessage]
@@ -43,23 +44,24 @@ type Outcome struct {
 	NewRecord bool              `json:"new_record"`
 }
 type RoomState struct {
-	Phase       string          `json:"phase"`
-	AutoDemo    bool            `json:"auto_demo,omitempty"`
-	GameID      string          `json:"game_id"`
-	Game        games.Game      `json:"game"`
-	Mode        string          `json:"mode"`
-	Seed        uint32          `json:"seed"`
-	Round       uint64          `json:"round"`
-	Started     int64           `json:"started_at"`
-	Active      []string        `json:"active_players"`
-	Ready       map[string]bool `json:"ready"`
-	Online      map[string]bool `json:"online"`
-	Seq         int64           `json:"claim_seq"`
-	Target      map[string]any  `json:"target,omitempty"`
-	Records     store.Records   `json:"records"`
-	Outcome     *Outcome        `json:"result,omitempty"`
-	PlayerStart bool            `json:"allow_player_start"`
-	HeartbeatMS int             `json:"heartbeat_ms"`
+	StreamVersion int             `json:"stream_version,omitempty"`
+	Phase         string          `json:"phase"`
+	AutoDemo      bool            `json:"auto_demo,omitempty"`
+	GameID        string          `json:"game_id"`
+	Game          games.Game      `json:"game"`
+	Mode          string          `json:"mode"`
+	Seed          uint32          `json:"seed"`
+	Round         uint64          `json:"round"`
+	Started       int64           `json:"started_at"`
+	Active        []string        `json:"active_players"`
+	Ready         map[string]bool `json:"ready"`
+	Online        map[string]bool `json:"online"`
+	Seq           int64           `json:"claim_seq"`
+	Target        map[string]any  `json:"target,omitempty"`
+	Records       store.Records   `json:"records"`
+	Outcome       *Outcome        `json:"result,omitempty"`
+	PlayerStart   bool            `json:"allow_player_start"`
+	HeartbeatMS   int             `json:"heartbeat_ms"`
 }
 type command struct {
 	Action  string          `json:"action"`

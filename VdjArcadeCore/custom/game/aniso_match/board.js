@@ -163,6 +163,7 @@ const pieces = await matchPieces()
 for (const type of [BLAST, CROSS, PRISM])
   for (let i = 0; i < 6; i++) pieces.push(specialIcon(candyBase(i), type))
 function paint(ctx, { cells, chosen, fx }, progress) {
+  window.VdjArcade.presented?.()
   const { pair, remove, fall, gone, bursts, gifts } = fx || {}
   ctx.clearRect(0, 0, 480, 800)
   for (let i = 0; i < N; i++) {

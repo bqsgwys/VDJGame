@@ -29,8 +29,9 @@ type Sender interface{ SendCommand(string) error }
 // A queued snapshot can be replaced until the socket writer takes it.
 // Reliable packets form barriers so a later board never overtakes an event.
 type outbound struct {
-	data []byte
-	slot string
+	data  []byte
+	slot  string
+	frame *binaryFrame
 }
 
 type peer struct {
@@ -40,6 +41,9 @@ type peer struct {
 	queueMu    sync.Mutex
 	pending    map[string]*outbound
 	scoreOnly  bool
+	binary     bool
+	screenKey  *reference
+	statsAt    time.Time
 	scoreRound uint64
 	lastScore  int64
 	hasScore   bool
@@ -49,15 +53,19 @@ type peer struct {
 }
 
 func (p *peer) enqueue(data []byte, slot string) {
+	p.queue(data, slot, nil)
+}
+
+func (p *peer) queue(data []byte, slot string, frame *binaryFrame) {
 	p.queueMu.Lock()
 	defer p.queueMu.Unlock()
 	if slot == "" {
 		clear(p.pending)
 	} else if queued := p.pending[slot]; queued != nil {
-		queued.data = data
+		queued.data, queued.frame = data, frame
 		return
 	}
-	item := &outbound{data, slot}
+	item := &outbound{data: data, slot: slot, frame: frame}
 	select {
 	case p.out <- item:
 		if slot != "" {
@@ -71,10 +79,13 @@ func (p *peer) enqueue(data []byte, slot string) {
 func (p *peer) take(item *outbound) []byte {
 	if item.slot != "" {
 		p.queueMu.Lock()
-		defer p.queueMu.Unlock()
 		if p.pending[item.slot] == item {
 			delete(p.pending, item.slot)
 		}
+		p.queueMu.Unlock()
+	}
+	if item.frame != nil {
+		return p.screenSnapshot(item)
 	}
 	return item.data
 }
@@ -98,7 +109,11 @@ func (p *peer) write() {
 			// Compress only after coalescing, outside the room lock. Tiny
 			// events and score-only messages cost less to send as-is.
 			p.ws.EnableWriteCompression(len(data) >= 384)
-			if p.ws.WriteMessage(websocket.TextMessage, data) != nil {
+			kind := websocket.TextMessage
+			if item.frame != nil && data[0] == 'V' {
+				kind = websocket.BinaryMessage
+			}
+			if p.ws.WriteMessage(kind, data) != nil {
 				return
 			}
 		}
@@ -151,6 +166,7 @@ func New(base string, c config.Config, m *games.Manager, b Sender) (*Hub, error)
 	// Start on the featured game when shipped. A standalone binary or a
 	// missing external package still falls back to the built-in diagnostic.
 	h.room.GameID = "aniso_match"
+	h.room.StreamVersion = 1
 	h.standby()
 	return h, nil
 }
@@ -249,6 +265,7 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	ws.SetReadLimit(maxMessage)
 	query := r.URL.Query()
 	p := &peer{role: role, ws: ws, out: make(chan *outbound, 96), done: make(chan struct{}), last: time.Now(),
+		binary:  query.Get("stream") == "1",
 		pending: make(map[string]*outbound, 2), scoreOnly: query.Get("score_only") == "1"}
 	if code := h.join(p, query.Get("page"), query.Has("resume")); code != 0 {
 		p.close(code)
@@ -256,14 +273,29 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 	}
 	defer h.leave(p)
 	go p.write()
+	var base *reference
 	for {
-		_, reader, err := ws.NextReader()
+		kind, reader, err := ws.NextReader()
 		if err != nil {
 			return
 		}
 		// SetReadLimit counts wire bytes. Enforce the same limit on the
 		// inflated JSON, including trailing whitespace, before dispatch.
 		body := &io.LimitedReader{R: reader, N: maxMessage + 1}
+		if kind == websocket.BinaryMessage && p.binary {
+			raw, err := io.ReadAll(body)
+			if err != nil || body.N == 0 {
+				return
+			}
+			msg, ok := unpackSnapshot(raw, base, p.role)
+			if !ok {
+				p.close(websocket.CloseInvalidFramePayloadData)
+				return
+			}
+			base = msg.frame.key
+			h.receive(p, msg)
+			continue
+		}
 		decoder := json.NewDecoder(body)
 		var msg Message
 		err = decoder.Decode(&msg)
@@ -361,6 +393,13 @@ func (h *Hub) receive(p *peer, msg Message) {
 		return
 	}
 	if msg.Round != 0 && msg.Round != h.room.Round {
+		return
+	}
+	if msg.Type == "net_stats" {
+		h.report(p, msg.Data, now)
+		return
+	}
+	if msg.frame != nil && h.room.Mode != "1p" {
 		return
 	}
 	switch p.role {
