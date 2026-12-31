@@ -652,6 +652,16 @@ func TestIdleAndDisconnectedPlayersKeepTheRound(t *testing.T) {
 	}
 }
 
+func TestFreshServerAllowsReconnectToUnclaimedSlot(t *testing.T) {
+	r := setup(t)
+	phone := r.connect("p1&page=returning&resume=1")
+	if !phone.initial.Online["p1"] {
+		t.Fatal("unclaimed slot did not come online")
+	}
+	phone.send("player_start_1p", data{})
+	phone.room(Playing)
+}
+
 func TestOldReconnectCannotReclaimSlot(t *testing.T) {
 	r := setup(t)
 	screen, old := r.connect("screen"), r.connect("p1&page=old")

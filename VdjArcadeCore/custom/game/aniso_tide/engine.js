@@ -401,6 +401,8 @@ export async function create(board, scene) {
     auto = false,
     lock = 0,
     keys = {},
+    tapShot = false,
+    tapBurst = false,
     en = [],
     shots = [],
     balls = [],
@@ -1347,10 +1349,10 @@ export async function create(board, scene) {
       power >= 100 &&
       ((auto &&
         (en.filter((e) => e.x < 820).length >= 6 || en.some((e) => e.b && e.hp >= 55 && e.x < 730))) ||
-        (!auto && keys.KeyK))
+        (!auto && (keys.KeyK || tapBurst)))
     )
       skill()
-    if (!blast && fire <= 0 && (auto || keys.KeyJ)) {
+    if (!blast && fire <= 0 && (auto || keys.KeyJ || tapShot)) {
       if (filtered && birdTime > 0) launchBird()
       else {
         let target
@@ -1536,6 +1538,10 @@ export async function create(board, scene) {
       rate = Math.min(360, Number(song.bpm) || 140)
     },
     press(key) {
+      // Keep a tap until the first simulation step, even if its release
+      // arrives in the same refresh. Held controls still use their cooldown.
+      if (key === 'KeyJ') tapShot = true
+      if (key === 'KeyK') tapBurst = true
       if (key === 'KeyC') filter()
       else keys[key] = true
     },
@@ -1544,11 +1550,13 @@ export async function create(board, scene) {
     },
     clear() {
       keys = {}
+      tapShot = tapBurst = false
     },
     tick(dt) {
       while (dt > 0) {
         const stepTime = Math.min(dt, 0.016)
         step(stepTime)
+        tapShot = tapBurst = false
         dt -= stepTime
       }
     },

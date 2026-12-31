@@ -75,7 +75,7 @@
     render()
   })
   net.on('net_stats', (data, packet) => {
-    if (packet.round === room?.round && roles.includes(packet.from))
+    if ((packet.round ?? 0) === room?.round && roles.includes(packet.from))
       samples.set(packet.from, { data, at: performance.now() })
   })
   setInterval(render, 1000)

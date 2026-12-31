@@ -15,8 +15,8 @@ const elapsed = () => Math.max(0, Math.floor(performance.now() - start))
 function publish(priority = false) {
   sdk.sendSnapshot({ ...state, chosen, pending, ending, survived_ms: result?.survived_ms ?? elapsed() },priority)
 }
-function settle() {
-  result = { score: state.score, survived_ms: elapsed(), reason: 'done' }
+function settle(time = elapsed()) {
+  result = { score: state.score, survived_ms: time, reason: 'done' }
   publish()
   sdk.finish(result)
 }
@@ -79,8 +79,11 @@ sdk.onStart(({ seed, elapsed_ms, resumeSnapshot: s }) => {
     move(pair, bpm, before, index)
   } else {
     state = s ? { cells: s.cells, rng: s.rng, dry: s.dry, score: s.score, combo: s.combo } : newBoard(seed)
-    select(s?.chosen ?? -1)
-    if (ending) settle()
+    if (ending) {
+      // The final board reached the server before the finish event.
+      view.display(state)
+      settle(s.survived_ms)
+    } else select(s?.chosen ?? -1)
   }
 })
 function stop() {

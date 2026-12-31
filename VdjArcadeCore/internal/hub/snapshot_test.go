@@ -65,6 +65,50 @@ func TestBinaryRecoveryAndLateScreens(t *testing.T) {
 	}
 }
 
+func TestStaleSnapshotsCannotReplaceBase(t *testing.T) {
+	r := setup(t)
+	phone, stage := r.connect("p1&stream=1"), r.connect("screen")
+	phone.send("player_start_1p", data{})
+	round := uint32(phone.room(Playing).Round)
+	write := func(frame []byte) {
+		t.Helper()
+		if err := phone.WriteMessage(websocket.BinaryMessage, frame); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitScore := func(want int64) {
+		t.Helper()
+		var board Finish
+		decode(t, stage.wait("snapshot"), &board)
+		if board.Score != want {
+			t.Fatalf("expected score %d, got stale score %d", want, board.Score)
+		}
+	}
+	write(frameBytes(0, round, 3, 3, 11, []byte(`{"score":3}`)))
+	waitScore(3)
+	// Replay an older key, a duplicate sequence, and a JSON fallback. None
+	// may change the retained board or the base referenced by the next delta.
+	write(frameBytes(0, round, 1, 1, 11, []byte(`{"score":1}`)))
+	write(frameBytes(0, round, 3, 3, 11, []byte(`{"score":2}`)))
+	if err := phone.WriteJSON(packet[any]{Type: "snapshot", Round: uint64(round), SnapshotSeq: 2, Data: data{"score": 2}}); err != nil {
+		t.Fatal(err)
+	}
+	phone.send("game_event", data{"kind": "claim_seq", "seq": 0})
+	if msg := stage.next(); msg.Type != "game_event" {
+		t.Fatalf("stale snapshot replayed: %s", msg.Data)
+	}
+	write(frameBytes(1, round, 4, 3, 11, []byte{139, 0, 0}))
+	waitScore(3)
+	back := r.connect("p1&stream=1")
+	if string(back.wait("snapshot").Data) != `{"score":3}` {
+		t.Fatal("takeover lost latest board")
+	}
+	if err := back.WriteMessage(websocket.BinaryMessage, frameBytes(0, round, 1, 1, 11, []byte(`{"score":5}`))); err != nil {
+		t.Fatal(err)
+	}
+	waitScore(5)
+}
+
 func TestRejectInvalidBinarySnapshots(t *testing.T) {
 	base := &reference{round: 9, seq: 1, data: []byte("{}")}
 	for _, raw := range [][]byte{
@@ -130,5 +174,44 @@ func TestMetricsOnlyReachAdmin(t *testing.T) {
 	phone.send("player_start_1p", data{})
 	if m := screen.next(); m.Type != "room_state" {
 		t.Fatal("report leaked to screen", m.Type)
+	}
+}
+
+func TestPrioritySurvivesCoalescingAndMissingKey(t *testing.T) {
+	key := &reference{round: 1, seq: 1}
+	normal := &binaryFrame{raw: []byte{'V', 'A', 1, 1}, key: key}
+	urgent := &binaryFrame{raw: []byte{'V', 'A', 1, 3}, key: key}
+	p := &peer{out: make(chan *outbound, 2), pending: make(map[string]*outbound)}
+	send := func() []byte {
+		p.queue([]byte(`{"score":1}`), "p1", urgent)
+		p.queue([]byte(`{"score":2}`), "p1", normal)
+		return p.take(<-p.out)
+	}
+	var late struct {
+		Urgent bool   `json:"urgent"`
+		Data   Finish `json:"data"`
+	}
+	if json.Unmarshal(send(), &late) != nil || !late.Urgent || late.Data.Score != 2 {
+		t.Error("late screen lost priority or received old board", late)
+	}
+	p.screenKey = key
+	if got := send(); got[3] != 3 || normal.raw[3] != 1 {
+		t.Error("priority lost or shared frame modified", got)
+	}
+}
+
+func TestStaleStandbySampleIsNotRelabeled(t *testing.T) {
+	r := setup(t)
+	admin, phone := r.connect("admin"), r.connect("p1")
+	phone.send("player_start_1p", data{})
+	round := phone.room(Playing).Round
+	phone.send("net_stats", data{"probe": 1})
+	if err := phone.WriteJSON(packet[any]{Type: "net_stats", Round: round, Data: data{"probe": 2}}); err != nil {
+		t.Fatal(err)
+	}
+	var stats linkStats
+	decode(t, admin.wait("net_stats"), &stats)
+	if stats.Probe != 2 {
+		t.Fatal("old telemetry leaked into new round", stats.Probe)
 	}
 }

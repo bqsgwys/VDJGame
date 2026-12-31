@@ -133,9 +133,9 @@ export async function mount({ title, code, width, height, keys, help, create }) 
     publish()
     draw()
   }
-  function finish() {
+  function finish(time = Math.max(0, Math.floor(performance.now() - start))) {
     if (!active || ending) return
-    finalTime = Math.floor(performance.now() - start)
+    finalTime = time
     ending = true
     cancelAnimationFrame(raf)
     releaseAll()
@@ -216,7 +216,7 @@ export async function mount({ title, code, width, height, keys, help, create }) 
       if (document.hidden && playing()) toggle()
     })
     $('pause').onclick = toggle
-    $('finish').onclick = finish
+    $('finish').onclick = () => finish()
   }
 
   function track(song) {
@@ -249,8 +249,8 @@ export async function mount({ title, code, width, height, keys, help, create }) 
       if (saved?.game === game) {
         engine.restore(saved)
         ready = saved.ready
+        if (saved.ending) return finish(saved.survived_ms)
         paused = !ready
-        if (saved.ending) return finish()
       }
       $('pause').disabled = $('finish').disabled = false
       draw()

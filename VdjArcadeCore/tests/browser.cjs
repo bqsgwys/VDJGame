@@ -81,6 +81,8 @@ async function run(){
  },expected);
  const click=(p,id)=>p.locator('#'+id).click();
  await admin.waitForSelector('#p1.on');await admin.waitForSelector('#p2.on');
+ // Round zero is omitted from the outer envelope before the first game.
+ await admin.waitForFunction(()=>document.querySelectorAll('.metric.online').length===3);
  assert.equal(await admin.locator('details').getAttribute('open'),null);
  assert.equal(await admin.locator('#alerts').innerText(),'1');
  const columns=()=>admin.evaluate(()=>getComputedStyle(document.querySelector('.layout')).gridTemplateColumns.split(' ').length);
@@ -140,6 +142,26 @@ async function run(){
  assert.equal(await admin.inputValue('#games'),'aniso_match');
  assert(await admin.locator('#start2').isDisabled());
  await screen.evaluate(()=>FrameHost.on('snapshot',(slot,state)=>{window.latest={slot,...state}}));
+ // Simulate losing the connection after the final snapshot arrived, before
+ // the finish event. A reload must submit the original time and score.
+ async function recoverFinish(phone,frame){
+  await phone.evaluate(()=>{
+   const send=ArcadeSocket.send;
+   ArcadeSocket.send=function(type,data,...args){
+    if(type==='game_event'&&data.kind==='finish')return true;
+    return send.call(this,type,data,...args);
+   };
+  });
+  await frame.locator('#finish').tap();
+  await screen.waitForFunction(()=>window.latest?.ending&&!window.latest.pending);
+  const {score,survived_ms,slot}=await screen.evaluate(()=>window.latest);
+  await delay(200);
+  await phone.reload();
+  await screen.waitForSelector('#result');
+  const result=await screen.evaluate(slot=>FrameHost.room().result.players[slot],slot);
+  assert.equal(result.survived_ms,survived_ms,'reconnect extended the completed game');
+  assert.equal(result.score,score);
+ }
  await click(p1,'solo');
  await a.locator('#finish:enabled').waitFor();
  await s.locator('#title').getByText('彩色の夜 🎧').waitFor();
@@ -186,8 +208,7 @@ async function run(){
  await p2.getByText('P1 · '+score+' 分').waitFor();
  const canvas=frame=>frame.locator('#board').evaluate(e=>e.toDataURL());
  assert.equal(await canvas(a)===await canvas(s),true,'settled canvases differ');
- await a.locator('#finish').tap();
- await screen.waitForSelector('#result');
+ await recoverFinish(p1,a);
  assert.equal(await screen.locator('#result strong').innerText(),score+' 分');
  await click(admin,'standby');
  await click(p2,'solo');
@@ -425,6 +446,14 @@ async function run(){
       const scene=document.createElement('canvas'),test=await create(board.cloneNode(),scene);
       const state=test.snapshot();
       try{
+       test.press('KeyJ');test.release('KeyJ');test.tick(.016);
+       if(!test.snapshot().shots.length)throw Error('shot tap between frames lost');
+       test.restore({...test.snapshot(),power:100});
+       test.press('KeyK');test.release('KeyK');test.tick(.016);
+       if(!test.snapshot().blast)throw Error('burst tap between frames lost');
+       test.restore({...state,shots:[],fire:0});
+       test.press('KeyJ');test.clear();test.tick(.016);
+       if(test.snapshot().shots.length)throw Error('cleared tap fired after pause');
        for(const effect of [0,1,2]){
         const before=bitmaps;
         test.restore({...state,t:.5,begin:0,effect});
@@ -453,7 +482,8 @@ async function run(){
   assert.equal(await screen.evaluate(k=>window.latest[k],field),before);
   await frame.locator('#pause').tap();
   await screen.waitForFunction(([k,n])=>window.latest[k]>n,[field,before]);
-  await frame.locator('#finish').tap();await screen.waitForSelector('#result');
+  if(id==='tide')await recoverFinish(phone,frame);
+  else {await frame.locator('#finish').tap();await screen.waitForSelector('#result');}
   assert.equal(await screen.locator('#result strong').innerText(),(await screen.evaluate(()=>window.latest.score))+' 分');
   await click(admin,'standby');
  }

@@ -29,27 +29,30 @@ type Sender interface{ SendCommand(string) error }
 // A queued snapshot can be replaced until the socket writer takes it.
 // Reliable packets form barriers so a later board never overtakes an event.
 type outbound struct {
-	data  []byte
-	slot  string
-	frame *binaryFrame
+	data   []byte
+	slot   string
+	frame  *binaryFrame
+	urgent bool
 }
 
 type peer struct {
-	role       string
-	ws         *websocket.Conn
-	out        chan *outbound
-	queueMu    sync.Mutex
-	pending    map[string]*outbound
-	scoreOnly  bool
-	binary     bool
-	screenKey  *reference
-	statsAt    time.Time
-	scoreRound uint64
-	lastScore  int64
-	hasScore   bool
-	done       chan struct{}
-	once       sync.Once
-	last       time.Time
+	role        string
+	ws          *websocket.Conn
+	out         chan *outbound
+	queueMu     sync.Mutex
+	pending     map[string]*outbound
+	scoreOnly   bool
+	binary      bool
+	screenKey   *reference
+	uploadRound uint64
+	uploadSeq   uint64
+	statsAt     time.Time
+	scoreRound  uint64
+	lastScore   int64
+	hasScore    bool
+	done        chan struct{}
+	once        sync.Once
+	last        time.Time
 }
 
 func (p *peer) enqueue(data []byte, slot string) {
@@ -59,13 +62,15 @@ func (p *peer) enqueue(data []byte, slot string) {
 func (p *peer) queue(data []byte, slot string, frame *binaryFrame) {
 	p.queueMu.Lock()
 	defer p.queueMu.Unlock()
+	urgent := frame != nil && frame.raw[3]&2 != 0
 	if slot == "" {
 		clear(p.pending)
 	} else if queued := p.pending[slot]; queued != nil {
+		queued.urgent = queued.urgent || urgent
 		queued.data, queued.frame = data, frame
 		return
 	}
-	item := &outbound{data: data, slot: slot, frame: frame}
+	item := &outbound{data: data, slot: slot, frame: frame, urgent: urgent}
 	select {
 	case p.out <- item:
 		if slot != "" {
@@ -287,6 +292,9 @@ func (h *Hub) ServeWS(w http.ResponseWriter, r *http.Request) {
 			if err != nil || body.N == 0 {
 				return
 			}
+			if p.staleFrame(raw) {
+				continue
+			}
 			msg, ok := unpackSnapshot(raw, base, p.role)
 			if !ok {
 				p.close(websocket.CloseInvalidFramePayloadData)
@@ -322,8 +330,10 @@ func (h *Hub) join(p *peer, page string, resume bool) int {
 	if p.role == "p1" || p.role == "p2" {
 		// A reconnect that missed the original close frame must never
 		// displace a newer phone. Old clients have no page identifier.
-		owner := h.owners[p.role]
-		if len(page) > 64 || (resume && (page == "" || page != owner)) || (page == "" && owner != "") {
+		// A restarted server has no previous owner. Once claimed, even a
+		// currently disconnected owner is protected against older retries.
+		owner, claimed := h.owners[p.role]
+		if len(page) > 64 || (resume && (page == "" || claimed && page != owner)) || (page == "" && owner != "") {
 			return 4001
 		}
 		h.owners[p.role] = page
@@ -396,7 +406,10 @@ func (h *Hub) receive(p *peer, msg Message) {
 		return
 	}
 	if msg.Type == "net_stats" {
-		h.report(p, msg.Data, now)
+		// Round zero is a real standby sample, not a wildcard.
+		if msg.Round == h.room.Round {
+			h.report(p, msg.Data, now)
+		}
 		return
 	}
 	if msg.frame != nil && h.room.Mode != "1p" {

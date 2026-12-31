@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"unicode/utf8"
@@ -19,6 +20,22 @@ type reference struct {
 type binaryFrame struct {
 	raw []byte
 	key *reference
+}
+
+// Only this connection's reader advances its cursor, after the room has
+// accepted the snapshot. A new phone can therefore restart at sequence 1.
+func (p *peer) staleSnapshot(round, seq uint64) bool {
+	return round != 0 && seq != 0 && (round < p.uploadRound || round == p.uploadRound && seq <= p.uploadSeq)
+}
+
+// Reject a replay before it can replace the decoder's key. A stale delta
+// may also reference a key that the decoder has already discarded.
+func (p *peer) staleFrame(raw []byte) bool {
+	if len(raw) < snapshotHeader || string(raw[:3]) != "VA\x01" || raw[3] > 3 {
+		return false
+	}
+	u32 := binary.LittleEndian.Uint32
+	return p.staleSnapshot(uint64(u32(raw[4:])), uint64(u32(raw[8:])))
 }
 
 func unpackSnapshot(raw []byte, base *reference, role string) (Message, bool) {
@@ -89,7 +106,13 @@ func (p *peer) screenSnapshot(item *outbound) []byte {
 	if frame.raw[3]&1 == 0 {
 		p.screenKey = frame.key
 	} else if p.screenKey != frame.key {
-		return wire("snapshot", item.slot, json.RawMessage(item.data), uint64(frame.key.round))
+		return wirePriority("snapshot", item.slot, json.RawMessage(item.data), uint64(frame.key.round), item.urgent)
+	}
+	if item.urgent && frame.raw[3]&2 == 0 {
+		// The same payload may already be in another screen's writer.
+		raw := bytes.Clone(frame.raw)
+		raw[3] |= 2
+		return raw
 	}
 	return frame.raw
 }

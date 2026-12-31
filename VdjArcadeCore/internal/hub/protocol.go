@@ -21,14 +21,19 @@ type packet[T any] struct {
 	Data        T      `json:"data"`
 	Round       uint64 `json:"round,omitempty"`
 	SnapshotSeq uint64 `json:"snapshot_seq,omitempty"`
+	Urgent      bool   `json:"urgent,omitempty"`
 	frame       *binaryFrame
 }
 
 type Message = packet[json.RawMessage]
 
 func wire(kind, from string, value any, round uint64) []byte {
+	return wirePriority(kind, from, value, round, false)
+}
+
+func wirePriority(kind, from string, value any, round uint64, urgent bool) []byte {
 	// The payload can already be a RawMessage. Encode it once with the envelope.
-	buf, _ := json.Marshal(packet[any]{Type: kind, From: from, TS: time.Now().UnixMilli(), Data: value, Round: round})
+	buf, _ := json.Marshal(packet[any]{Type: kind, From: from, TS: time.Now().UnixMilli(), Data: value, Round: round, Urgent: urgent})
 	return buf
 }
 

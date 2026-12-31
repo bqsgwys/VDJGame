@@ -114,13 +114,14 @@ func (h *Hub) player(p *peer, msg Message, now time.Time) {
 	}
 	switch msg.Type {
 	case "snapshot":
-		if len(msg.Data) == 0 || msg.Data[0] != '{' {
+		if len(msg.Data) == 0 || msg.Data[0] != '{' || p.staleSnapshot(h.room.Round, msg.SnapshotSeq) {
 			return
 		}
 		h.snapshots[slot] = msg.Data
 		// Solo phones can pace uploads against actual delivery, including
 		// bytes already handed to the OS. Never expose the sequence to games.
 		if h.room.Mode == "1p" && msg.SnapshotSeq != 0 {
+			p.uploadRound, p.uploadSeq = h.room.Round, msg.SnapshotSeq
 			h.send(p, wire("snapshot_ack", "server", msg.SnapshotSeq, h.room.Round))
 		}
 		// An idle phone can display the active player's score, but cannot write.
