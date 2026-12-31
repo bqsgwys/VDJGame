@@ -26,6 +26,13 @@ type OBS interface {
 }
 type Sender interface{ SendCommand(string) error }
 
+// Only the hub assigns a sequence. It survives a phone takeover within a
+// round, including a switch away from and back to the same recording.
+type effectiveTrack struct {
+	vdj.Track
+	SongSeq uint64 `json:"song_seq"`
+}
+
 // A queued snapshot can be replaced until the socket writer takes it.
 // Reliable packets form barriers so a later board never overtakes an event.
 type outbound struct {
@@ -140,6 +147,7 @@ type Hub struct {
 	status                obs.Status
 	show                  store.ShowState
 	raw                   vdj.Track
+	effective             effectiveTrack
 	liveUntil             time.Time
 	mock                  bool
 	showFile, recordsFile string
@@ -160,6 +168,7 @@ func New(base string, c config.Config, m *games.Manager, b Sender) (*Hub, error)
 	if err != nil {
 		return nil, err
 	}
+	h.updateTrack()
 	records, err := store.LoadRecords(h.recordsFile)
 	if err != nil {
 		return nil, err
@@ -214,10 +223,24 @@ func (h *Hub) OnTrack(t vdj.Track) {
 	h.mock = false
 	h.raw = t
 	h.liveUntil = time.Now().Add(3500 * time.Millisecond)
+	h.updateTrack()
 	h.broadcast("vdj_track", h.track())
 }
+
+func (h *Hub) updateTrack() {
+	next := h.show.Effective(h.raw)
+	old := h.effective
+	// Ignore progress, pitch and play/pause. Manual song plates and some
+	// senders have no file path. A blank title means local practice.
+	differentFile := next.Filepath != "" && old.Filepath != "" && next.Filepath != old.Filepath
+	if old.SongSeq == 0 || next.Title != old.Title || next.Title != "" && (next.Artist != old.Artist || differentFile) {
+		h.effective.SongSeq++
+	}
+	h.effective.Track = next
+}
+
 func (h *Hub) track() any {
-	return map[string]any{"effective_track": h.show.Effective(h.raw), "raw_track": h.raw, "online": !h.liveUntil.IsZero(), "mock": h.mock}
+	return map[string]any{"effective_track": h.effective, "raw_track": h.raw, "online": !h.liveUntil.IsZero(), "mock": h.mock}
 }
 func (h *Hub) send(p *peer, data []byte) {
 	p.enqueue(data, "")

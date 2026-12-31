@@ -14,6 +14,14 @@ export function create(seed) {
 export const delay = s => Math.max(110, 300 - Math.floor(s.eaten / 3) * 16)
 export const golden = s => s.eaten % 5 === 4
 
+// The slide renderer trims the previous tail while drawing the next head.
+// A merged update can span a corner, so only slide a single complete step.
+export function singleStep(old, next) {
+  const growth = next.snake.length - old.snake.length
+  return (growth === 0 || growth === 1) && distance(old.snake[0], next.snake[0]) === 1 &&
+    next.snake.every((cell, i) => i === 0 || old.snake[i - 1] === cell)
+}
+
 function advance(s) {
   const dir = s.queue[0] ?? s.dir
   const head = s.snake[0] + dir

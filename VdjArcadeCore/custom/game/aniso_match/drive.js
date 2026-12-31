@@ -220,7 +220,21 @@ export async function mount({ title, code, width, height, keys, help, create }) 
   }
 
   function track(song) {
-    if (engine.track?.(song) && phone && playing()) dirty = true
+    const change = !ending && engine.track?.(song)
+    if (active && change) {
+      if (change === 'song') releaseAll()
+      if (phone) {
+        dirty = true
+        // Ready and locally paused games have no animation frame to do this.
+        if (!playing()) {
+          publish()
+          draw()
+        }
+      } else {
+        if (change !== 'tempo') screen.stop()
+        draw()
+      }
+    }
     if (phone) {
       if (orbit) for (const k of ['Minus', 'Equal']) $(k).disabled = !!song.title
     } else {
@@ -238,18 +252,23 @@ export async function mount({ title, code, width, height, keys, help, create }) 
     slot = data.activePlayers[0]
     demo = !phone && (window === parent || (data.autoDemo === true && ctx.phase === 'STANDBY'))
     $('player').textContent = demo ? 'AUTO 演示' : slot.toUpperCase() + (phone ? '' : ' · PLAY')
-    active = true
     engine.start(demo)
     track(data.track)
+    active = true
     if (phone) {
       if (ctx.phase !== 'PLAYING') return
       start = performance.now() - data.elapsed_ms
       const saved = data.resumeSnapshot?.game === game && decode(data.resumeSnapshot)
       ready = true
       if (saved?.game === game) {
-        engine.restore(saved)
+        // A final board already reached the server. Retry its exact result,
+        // even if the DJ switched songs before the finish event arrived.
+        if (saved.ending) {
+          ending = true
+          return sdk.finish({ score: saved.score, survived_ms: saved.survived_ms, reason: 'done' })
+        }
+        if (engine.sameSong?.(saved) !== false) engine.restore(saved)
         ready = saved.ready
-        if (saved.ending) return finish(saved.survived_ms)
         paused = !ready
       }
       $('pause').disabled = $('finish').disabled = false
@@ -263,14 +282,18 @@ export async function mount({ title, code, width, height, keys, help, create }) 
       clock()
       timer = setInterval(clock, 1000)
       if (demo) run()
+      else if (orbit) draw() // A late join may only have a previous song's board.
     }
   })
   sdk.onPlayerSnapshot((player, s, urgent) => {
     if (phone || !active || demo || player !== slot || s?.game !== game) return
+    if (!s.ending && engine.sameSong?.(s) === false) return
+    const state = decode(s)
+    if (!state) return
     ready = s.ready
     paused = s.paused
-    const state = decode(s)
-    if (state) screen.push(state, urgent)
+    ending = s.ending
+    screen.push(state, urgent)
   })
   function stop() {
     active = false

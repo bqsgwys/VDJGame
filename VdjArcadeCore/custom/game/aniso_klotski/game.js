@@ -101,7 +101,7 @@ mount({
   keys: { Backspace:'undo', z:'undo' },
   outcome: { escape:'成功脱出！' },
   valid: s => Array.isArray(s.blocks) && s.blocks.length === 10,
-  duration: (s, old) => Math.abs(old.moves - s.moves) === 1 ? 145 : 0,
+  duration: (s, old) => engine.singleStep(old, s) ? 145 : 0,
   demoMs: 850, paint,
   setup(box) {
     if (document.body.classList.contains('phone') && art[0]) {

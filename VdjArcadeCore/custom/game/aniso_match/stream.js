@@ -31,6 +31,12 @@ export function encode(state) {
   const s = rounded(state)
   const schema = columns[s.game]
   s.packed = 1
+  if (s.game === 'aniso_tide') {
+    // An extra column would make older packed:1 decoders reject the row.
+    // Keep enemy and pickup IDs in one optional array in row order.
+    s.ids = state.en.map((e) => e.id)
+    for (const item of state.loot) s.ids.push(item.id)
+  }
   for (const key in schema) {
     const names = schema[key]
     s[key] = state[key].map((item) => {
@@ -72,6 +78,16 @@ export function decode(state) {
     }
     s[key] = rows
   }
+  if (s.game === 'aniso_tide' && Array.isArray(s.ids)) {
+    let i = 0
+    for (const rows of [s.en, s.loot]) {
+      for (const item of rows) {
+        const id = s.ids[i++]
+        if (Number.isSafeInteger(id)) item.id = id
+      }
+    }
+    delete s.ids
+  }
   delete s.packed
   return s
 }
@@ -88,14 +104,12 @@ function blend(prev, next, keys, f) {
 }
 const xy = ['x', 'y']
 function actors(old, rows, id, f) {
-  return rows.map((item) =>
-    blend(
-      old.find((v) => v[id] === item[id]),
-      item,
-      xy,
-      f,
-    ),
-  )
+  return rows.map((item) => {
+    // Older Tide frames have no stable IDs. Show their confirmed positions
+    // instead of guessing from a rounded phase or a reused array index.
+    if (item[id] == null) return item
+    return blend(old.find((v) => v[id] === item[id]), item, xy, f)
+  })
 }
 // Reuse presentation objects only. The phone and retained snapshots never
 // own the writable rows. Refill optional fields once per incoming packet.
@@ -140,8 +154,8 @@ export function sample(a, b, f, project, seconds, pools) {
     const s = blend(a, b, velocity ? ['power'] : ['t', 'x', 'y', 'power'], f)
     if (velocity) project(s, seconds)
     const dt = s.t - b.t
-    s.en = actors(a.en, b.en, 'phase', f)
-    if (a.loot.length === b.loot.length) s.loot = b.loot.map((v, i) => blend(a.loot[i], v, xy, f))
+    s.en = actors(a.en, b.en, 'id', f)
+    s.loot = actors(a.loot, b.loot, 'id', f)
     if (!b.blast) {
       s.shots = flight(b.shots, dt, 'vx', 'vy', pools?.shots)
       s.balls = flight(b.balls, dt, 'vx', 'vy', pools?.balls)

@@ -95,7 +95,7 @@ mount({
   starts: key => key !== 'left',
   unchanged: (s, old) => s.eaten === old.eaten && s.dir === old.dir &&
     s.snake.length === old.snake.length && s.snake.every((cell, i) => cell === old.snake[i]),
-  duration: (s, old) => old.snake[0] === s.snake[0] ? 0 : engine.delay(s) * .8,
+  duration: (s, old) => engine.singleStep(old, s) ? engine.delay(s) * .8 : 0,
   demoMs: 230, paint,
   gesture(drag, dx, dy, done, s, input) {
     if (Math.max(Math.abs(dx), Math.abs(dy)) < .5) return

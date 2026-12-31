@@ -144,7 +144,7 @@ async function run(){
  await screen.evaluate(()=>FrameHost.on('snapshot',(slot,state)=>{window.latest={slot,...state}}));
  // Simulate losing the connection after the final snapshot arrived, before
  // the finish event. A reload must submit the original time and score.
- async function recoverFinish(phone,frame){
+ async function recoverFinish(phone,frame,afterSnapshot){
   await phone.evaluate(()=>{
    const send=ArcadeSocket.send;
    ArcadeSocket.send=function(type,data,...args){
@@ -155,6 +155,7 @@ async function run(){
   await frame.locator('#finish').tap();
   await screen.waitForFunction(()=>window.latest?.ending&&!window.latest.pending);
   const {score,survived_ms,slot}=await screen.evaluate(()=>window.latest);
+  if(afterSnapshot)await afterSnapshot();
   await delay(200);
   await phone.reload();
   await screen.waitForSelector('#result');
@@ -411,6 +412,74 @@ async function run(){
   await preview.waitForFunction(id=>Number(document.getElementById(id==='klotski'?'combo':'score').textContent)>0,id);
   await shot(preview,id+'-demo');await preview.close();
  }
+ async function orbitSongs(phone,frame){
+  const song={...track,title:'Test A',deck:'master',bpm:120,filepath:'mix-a'};
+  const dropBoards=()=>phone.evaluate(()=>{
+   const send=ArcadeSocket.send;
+   ArcadeSocket.send=(type,...args)=>type==='snapshot'||send(type,...args);
+  });
+  send(song);
+  await screen.waitForFunction(()=>window.latest.ready&&window.latest.bpm===120);
+  // Press D at the first note using the phone's own beat clock. No injected score.
+  async function scoreAndPause(){
+   await frame.locator('#board').evaluate(()=>{
+    const send=VdjArcade.sendSnapshot;
+    VdjArcade.sendSnapshot=(state,priority)=>{
+     send(state,priority);
+     if(state.beat<1.88)return;
+     VdjArcade.sendSnapshot=send;
+     for(const type of ['keydown','keyup'])dispatchEvent(new KeyboardEvent(type,{code:'KeyD'}));
+    };
+   });
+   await frame.locator('#pause').tap();
+   await screen.waitForFunction(()=>window.latest.score>0&&!window.latest.paused);
+   await frame.locator('#pause').tap();
+   await screen.waitForFunction(()=>window.latest.paused);
+   return screen.evaluate(()=>window.latest);
+  }
+  const hit=await scoreAndPause();
+  send({...song,bpm:135,playing:false});
+  await screen.waitForFunction(()=>window.latest.bpm===135&&window.latest.transportPaused);
+  assert.equal(await screen.evaluate(()=>window.latest.score),hit.score);
+  assert.equal(await screen.evaluate(()=>window.latest.beat),hit.beat);
+  // The deck changed tempo while the server still held a slower board.
+  await dropBoards();
+  send({...song,bpm:150});
+  await s.getByText('150 BPM').waitFor();
+  await phone.reload();
+  await frame.getByText('继续',{exact:true}).waitFor();
+  await screen.waitForFunction(()=>window.latest.bpm===150&&!window.latest.transportPaused);
+  assert.equal(await screen.evaluate(()=>window.latest.score),hit.score);
+  assert.equal(await screen.evaluate(()=>window.latest.beat),hit.beat);
+  send({...song,title:'Test B',bpm:165,playing:false});
+  await screen.waitForFunction(()=>window.latest.bpm===165&&window.latest.paused&&window.latest.score===0);
+  for(const pane of [frame,s])await pane.locator('#score').getByText('000000').waitFor();
+  await phone.reload();
+  await frame.getByText('继续',{exact:true}).waitFor();
+  assert.equal(await frame.locator('#score').textContent(),'000000');
+  assert.equal(await screen.evaluate(()=>window.latest.beat),0);
+
+  send(song);
+  await screen.waitForFunction(()=>window.latest.bpm===120&&!window.latest.transportPaused);
+  const prior=await scoreAndPause();
+  // Hold the server's last good board across two missed track changes.
+  await dropBoards();
+  send({...song,title:'Test B'});
+  await s.locator('#title').getByText('Test B').waitFor();
+  await s.locator('#score').getByText('000000').waitFor();
+  send(song);
+  await s.locator('#title').getByText('Test A').waitFor();
+  assert.equal(await screen.evaluate(()=>window.latest.score),prior.score);
+  await phone.reload();
+  await frame.getByText('继续',{exact:true}).waitFor();
+  await screen.waitForFunction(key=>window.latest.songKey!==key&&window.latest.paused,prior.songKey);
+  assert.deepEqual(await screen.evaluate(()=>[latest.score,latest.beat,latest.combo,latest.best]),[0,0,0,0]);
+  await scoreAndPause();
+  await recoverFinish(phone,frame,async()=>{
+   send(track);
+   await s.locator('#title').getByText(track.title).waitFor();
+  });
+ }
  for(const [id,title,button,field] of [
    ['tide','潮汐战线','KeyC','t'],['edge','夜港突围','Space','clock'],['orbit','星轨速递','KeyD','beat']
  ]){
@@ -421,6 +490,8 @@ async function run(){
   await screen.waitForFunction(k=>!window.latest.ready&&window.latest[k]>.2,field);
   if(id==='tide'){
    assert(await screen.evaluate(()=>window.latest.filtered));
+   assert(await screen.evaluate(()=>latest.ids.length===latest.en.length+latest.loot.length&&
+     new Set(latest.ids).size===latest.ids.length&&latest.ids.every(Number.isSafeInteger)));
    await admin.waitForFunction(()=>document.querySelector('#perf-screen.online')&&
      document.querySelector('#perf-p1.online')&&document.querySelector('#lag').textContent.includes('ms')&&
      ['p1','screen'].every(k=>Number(document.querySelector('#perf-'+k+' b').textContent)>0)&&
@@ -446,7 +517,9 @@ async function run(){
       const scene=document.createElement('canvas'),test=await create(board.cloneNode(),scene);
       const state=test.snapshot();
       try{
-       test.press('KeyJ');test.release('KeyJ');test.tick(.016);
+       test.press('KeyJ');test.release('KeyJ');
+       if(test.tick(0)!==false)throw Error('priority consumed before the first step');
+       test.tick(.016);
        if(!test.snapshot().shots.length)throw Error('shot tap between frames lost');
        test.restore({...test.snapshot(),power:100});
        test.press('KeyK');test.release('KeyK');test.tick(.016);
@@ -470,6 +543,24 @@ async function run(){
     }finally{window.Worker=native}
    });
   }
+  if(id==='edge'){
+   await frame.locator('#board').evaluate(async board=>{
+    const {create}=await import('./engine.js');
+    const {encode,decode}=await import('../aniso_match/stream.js');
+    const test=await create(board.cloneNode());
+    const start=test.snapshot(),ground=start.H.y;
+    start.H.air=1;
+    start.H.y-=.5;
+    test.restore(start);
+    test.press('KeyK');test.tick(.009);
+    const packed=encode({game:'aniso_edge',...test.snapshot()});
+    const landing=decode(JSON.parse(JSON.stringify(packed)));
+    if(landing.H.act.id!==9||landing.H.act.drop!==.085)throw Error('expected a rounded dive');
+    landing.H.act.age=.085;
+    test.project(landing,0);
+    if(landing.H.y!==ground||landing.H.air)throw Error('invalid hero position at dive landing');
+   });
+  }
   if(id==='orbit')assert.equal(await screen.evaluate(()=>window.latest.bpm),155);
   await phone.keyboard.down('KeyJ');await delay(650);await phone.keyboard.up('KeyJ');
   await shot(screen,id+'-live');
@@ -487,6 +578,11 @@ async function run(){
   assert.equal(await screen.locator('#result strong').innerText(),(await screen.evaluate(()=>window.latest.score))+' 分');
   await click(admin,'standby');
  }
+ await click(p1,'solo');
+ await a.locator('#finish:enabled').waitFor();
+ await screen.waitForFunction(()=>window.latest?.game==='aniso_orbit'&&window.latest.ready);
+ await orbitSongs(p1,a);
+ await click(admin,'standby');
  await admin.locator('#preview').check();
  await admin.selectOption('#games','diag_arcade');
  await p1.getByText('脉冲联调',{exact:true}).waitFor();

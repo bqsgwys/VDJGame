@@ -18,6 +18,7 @@ import (
 	"vdjarcade/internal/games"
 	"vdjarcade/internal/obs"
 	"vdjarcade/internal/store"
+	"vdjarcade/internal/vdj"
 )
 
 type controls struct {
@@ -162,6 +163,47 @@ func (b *browser) solo() {
 	b.send("admin_cmd", data{"action": "select_game", "game_id": "solo"})
 	b.wait("ack")
 }
+
+func TestEffectiveSongSequence(t *testing.T) {
+	r := setup(t)
+	screen, admin := r.connect("screen"), r.connect("admin")
+	next := func() uint64 {
+		t.Helper()
+		var msg struct {
+			Track struct {
+				Seq uint64 `json:"song_seq"`
+			} `json:"effective_track"`
+		}
+		decode(t, screen.wait("vdj_track"), &msg)
+		return msg.Track.Seq
+	}
+	song := vdj.Track{Title: "A", Artist: "Test", Filepath: "mix-a", BPM: 120, Playing: true}
+	r.OnTrack(song)
+	first := next()
+	song.BPM, song.Playing, song.Position = 165, false, 0.5
+	r.OnTrack(song)
+	if first == 0 || next() != first {
+		t.Fatal("tempo and transport must preserve the song")
+	}
+	song.Filepath = "mix-b"
+	r.OnTrack(song)
+	second := next()
+	if second <= first {
+		t.Fatal("different recordings with identical tags must start a new song")
+	}
+	admin.send("admin_cmd", data{"action": "update_show", "show_state": data{"track_override": data{"title": "B"}}})
+	manual := next()
+	song.Filepath = "mix-a"
+	r.OnTrack(song)
+	if manual <= second || next() != manual {
+		t.Fatal("manual title must mask deck changes")
+	}
+	admin.send("admin_cmd", data{"action": "update_show", "show_state": data{"track_override": data{"title": ""}}})
+	if next() <= manual {
+		t.Fatal("returning to A must not restore the first A's score")
+	}
+}
+
 func read[T any](t *testing.T, ch chan T) T {
 	t.Helper()
 	select {

@@ -3,6 +3,20 @@ export const size = id => id === 0 ? [2, 2] : id <= 4 ? [1, 2] : id === 5 ? [2, 
 export const x = i => i % cols
 export const y = i => Math.floor(i / cols)
 
+// A reset followed by a move can arrive as one update. A difference of
+// one in the move counter alone does not guarantee a single tile slid.
+export function singleStep(old, next) {
+  if (Math.abs(old.moves - next.moves) !== 1) return false
+  let moved = false
+  for (let id = 0; id < next.blocks.length; id++) {
+    const from = old.blocks[id], to = next.blocks[id]
+    if (from === to) continue
+    if (moved || Math.abs(x(to) - x(from)) + Math.abs(y(to) - y(from)) !== 1) return false
+    moved = true
+  }
+  return moved
+}
+
 // 横刀立马. Store the upper left corner of each block, never a partial drag.
 export function create() {
   return { blocks: [1, 0, 3, 8, 11, 9, 13, 14, 16, 19], moves: 0, history: [], score: 0 }

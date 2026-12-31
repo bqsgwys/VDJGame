@@ -3,6 +3,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
 import { encode, decode, playback, sample } from '../custom/game/aniso_match/stream.js'
+import { newBoard, planTurn } from '../custom/game/aniso_match/engine.js'
+import * as snake from '../custom/game/aniso_snake/engine.js'
+import * as blocks from '../custom/game/aniso_blocks/engine.js'
+import * as puzzle from '../custom/game/aniso_klotski/engine.js'
 
 const tide = {
   game: 'aniso_tide',
@@ -49,6 +53,35 @@ assert.equal(half.score, 300)
 assert.equal(moved.x, 28)
 assert.equal(sample(tide, { ...moved, wave: 2 }, -0.5).x, 28)
 assert.equal(sample({ ...orbit, beat: 40 }, orbit, 0.65).beat, orbit.beat)
+
+// Packing can round two different enemy phases to the same number. A pickup
+// can also be replaced between samples without the array changing length.
+const crowd = (t, x, lootX, drop) => decode(JSON.parse(JSON.stringify(encode({
+  ...tide, t,
+  en: [{ id: 1, phase: 1.2001, x, y: 90 }, { id: 2, phase: 1.2003, x: x + 500, y: 190 }],
+  loot: [{ id: drop, x: lootX, y: 80, kind: 'star' }],
+}))))
+const earlier = crowd(1, 100, 120, 3)
+const later = crowd(1.05, 95, 720, 4)
+assert.equal(later.en[0].phase, later.en[1].phase)
+assert.equal(later.en[0].phase, 1.2)
+const legacy = encode(later)
+delete legacy.ids
+assert.deepEqual(sample(earlier, decode(legacy), 0.5).en.map((e) => e.x), [95, 595])
+for (const f of [-0.5, 0.5]) {
+  const projected = sample(earlier, later, f)
+  assert.deepEqual(projected.en.map((e) => e.x), [95 - 5 * f, 595 - 5 * f])
+  assert.equal(projected.loot[0].x, 720)
+  assert.equal(sample(later, crowd(1.1, 90, 711, 4), f).loot[0].x, 711 - 9 * f)
+  const reordered = { ...later, en: later.en.slice().reverse() }
+  assert.equal(sample(earlier, reordered, f).en[0].x, 595 - 5 * f)
+}
+
+// Edge's seeds are distinct within each wave. Deaths remove arbitrary rows.
+const melee = { ...edge, wave: 1, stage: 0, clock: 1, E: [{ seed: 1, x: 200 }, { seed: 8.7, x: 600 }] }
+const survivor = { ...melee, clock: 1.05, E: [{ seed: 8.7, x: 590 }] }
+assert.equal(sample(melee, survivor, 0.5).E[0].x, 585)
+assert.equal(sample(melee, { ...survivor, wave: 2 }, 0.5).E[0].x, 590)
 
 let now = 0,
   serial = 0
@@ -253,6 +286,44 @@ const data = {
   label: 'x'.repeat(600),
 }
 const packet = (seq, board = data, round = 1) => ({ round, snapshot_seq: seq, data: board })
+// Replay real board shapes through VA1, dropping every other delta. Compare
+// the complete JSON state, including refill RNG, undo stacks and held notes.
+const match = newBoard(123)
+const pair = [46, 47]
+const matchFrames = planTurn(match, pair, 130).map((frame, index) => ({
+  ...frame,
+  pending: frame.ms ? { before: match, bpm: 130, pair, index } : undefined,
+}))
+function turns(engine, actions) {
+  const frames = [engine.create(123)]
+  for (const action of actions) frames.push(engine.act(frames.at(-1), action))
+  return frames
+}
+const games = [
+  matchFrames,
+  turns(snake, ['tick', 'up', 'left', 'tick', 'tick']),
+  turns(blocks, ['drop', 'left', 'rotate', 'down', 'drop']),
+  turns(puzzle, [{ id: 8, delta: 1 }, { id: 9, delta: -1 }, 'undo', 'reset']),
+  [earlier, later, crowd(1.1, 90, 711, 4)].map(encode),
+  [melee, survivor, { ...survivor, wave: 2 }].map(encode),
+  [orbit, { ...orbit, beat: 0.35 }, { ...orbit, score: 2015, notes: [] }].map(encode),
+  [0, 1, 2].map((score) => ({ score, remaining_ms: 15000 - score * 100 })),
+  [0, 1, 2].map((seq) => ({ score: seq * 10, seq })),
+]
+const sender = window.ArcadeCodec(), receiver = window.ArcadeCodec()
+let skipped = 0
+for (const [i, boards] of games.entries()) {
+  for (const [j, state] of boards.entries()) {
+    const board = { ...state, survived_ms: j * 40 }
+    const bytes = sender.encode(packet(j + 1, board, i + 1), j * 40, false, false)
+    if (bytes[3] & 1 && j % 2 && j + 1 < boards.length) {
+      skipped++
+      continue
+    }
+    assert.equal(JSON.stringify(receiver.decode(bytes.slice().buffer).data), JSON.stringify(board))
+  }
+}
+assert(skipped > 0)
 const key = encoder.encode(packet(1), 0, false, true).slice().buffer
 const delta = encoder.encode(packet(4, { ...data, score: 123 }), 100, true, false).slice().buffer
 assert(delta.byteLength < key.byteLength / 3)

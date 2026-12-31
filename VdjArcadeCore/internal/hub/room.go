@@ -326,12 +326,14 @@ func (h *Hub) admin(p *peer, c command) {
 			return
 		}
 		h.show = show
+		h.updateTrack()
 		h.broadcast("show_state", show)
 		h.broadcast("vdj_track", h.track())
 	case "mock_vdj":
 		h.raw = vdj.Track{Title: c.Track.Title, Artist: c.Track.Artist, BPM: vdj.BPM(c.Track.BPM), Deck: "mock", Playing: true, Timestamp: time.Now().UnixMilli()}
 		h.mock = true
 		h.liveUntil = time.Time{}
+		h.updateTrack()
 		h.broadcast("vdj_track", h.track())
 	case "send_vdj":
 		if h.bridge == nil || h.bridge.SendCommand(c.Cmd) != nil {

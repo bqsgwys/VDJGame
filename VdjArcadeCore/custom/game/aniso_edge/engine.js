@@ -1221,7 +1221,9 @@ export async function create(board) {
       u = mix(start, end, a.swing)
     }
     if (a.id === 9) {
-      const fall = clamp((a.age - 0.085) / (a.drop - 0.085))
+      // A near-ground dive can round to the 85 ms windup on the wire.
+      // At that exact instant the hero has landed, even for a zero-length fall.
+      const fall = a.age >= a.drop ? 1 : a.age <= 0.085 ? 0 : (a.age - 0.085) / (a.drop - 0.085)
       hero.y = ground - a.height * (1 - fall)
       u = a.age < a.drop ? mix(start, 1.389, a.age / a.drop) : mix(1.39, end, (a.age - a.drop) / 0.205)
       if (fall === 1) {

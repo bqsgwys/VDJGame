@@ -8,6 +8,7 @@ export async function create(board) {
     lanes = [359, 566],
     hues = ['#56fff8', '#ff78ad']
   let live = null,
+    songKey,
     bpm = 128,
     beat = 0,
     nextBeat = 2,
@@ -519,15 +520,24 @@ export async function create(board) {
     },
     track(song) {
       const next = song.title ? song : null
-      const changed = live?.title !== next?.title || live?.artist !== next?.artist
+      // Older servers have no sequence. Keep the former title/artist rule
+      // for them, and never put the deck's local file path in snapshots.
+      const key = song.song_seq ?? (next ? JSON.stringify([next.title, next.artist || '']) : '')
+      const changed = key !== songKey
       const wasPaused = paused,
         oldBpm = bpm
       if (changed) resetRun()
+      songKey = key
       live = next
       retime(live?.bpm || bpm)
       // A manual title from the console has no deck or transport.
       paused = !!live?.deck && live.playing === false
-      return changed || paused !== wasPaused || bpm !== oldBpm
+      if (changed) return 'song'
+      if (paused !== wasPaused) return 'transport'
+      if (bpm !== oldBpm) return 'tempo'
+    },
+    sameSong(s) {
+      return s.songKey === undefined || s.songKey === songKey
     },
     press(key) {
       if (key === 'KeyT') {
@@ -545,6 +555,7 @@ export async function create(board) {
     metric: () => ['COMBO', combo],
     points: () => score,
     snapshot: () => ({
+      songKey,
       bpm,
       beat,
       transportPaused: paused,
@@ -562,7 +573,7 @@ export async function create(board) {
       releases,
     }),
     project(s, dt) {
-      if (s.transportPaused) return
+      if (paused || s.transportPaused) return
       const elapsed = (dt * s.bpm) / 60
       s.beat += elapsed + nudge(elapsed, s.correction)
     },
@@ -583,6 +594,9 @@ export async function create(board) {
         strikes,
         releases,
       } = s)
+      // A takeover can follow a tempo adjustment that the old phone missed.
+      // Keep the local practice tempo when no deck is providing a BPM.
+      if (!s.ending && live?.bpm && live.bpm !== bpm) retime(live.bpm)
     },
   }
 }

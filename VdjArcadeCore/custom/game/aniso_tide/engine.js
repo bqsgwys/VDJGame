@@ -940,8 +940,10 @@ export async function create(board, scene) {
       g.globalAlpha = 1
     }
     for (const w of words) {
-      const u = Math.max(22, Math.min(814, w.enemy?.x ?? w.x))
-      const v = Math.max(49, (w.enemy ? w.enemy.y - 28 : w.y) - 32 * (0.44 - w.life))
+      // JSON cannot preserve the live reference to a moving enemy.
+      const target = w.enemy?.id == null ? w.enemy : en.find((e) => e.id === w.enemy.id) ?? w.enemy
+      const u = Math.max(22, Math.min(814, target?.x ?? w.x))
+      const v = Math.max(49, (target ? target.y - 28 : w.y) - 32 * (0.44 - w.life))
       g.globalAlpha = Math.min(1, w.life * 7)
       g.font = '900 17px "Microsoft YaHei",sans-serif'
       g.textAlign = 'center'
@@ -1073,6 +1075,8 @@ export async function create(board, scene) {
     const max = enemyHP(b, kind),
       v = 68 + lane * 62 + R() * 10
     en.push({
+      // Regular enemies advance serial. A boss is unique to its wave.
+      id: b ? -wave : serial,
       kind,
       x: b ? 890 : 841 + offset,
       y: v,
@@ -1422,7 +1426,7 @@ export async function create(board, scene) {
         if (filtered && !e.b && R() < 0.1) shout(e, false)
         score += e.b ? 5000 : e.kind >= 2 ? 350 : 150
         pop(e.x, e.y, e.b ? 80 : 18, gold)
-        loot.push({ x: e.x, y: e.y, kind: dropKind(R()) })
+        loot.push({ id: e.id, x: e.x, y: e.y, kind: dropKind(R()) })
         if (!blast) power = Math.min(100, power + 0.19 * (boost > 0 ? 2 : 1))
       }
     en = en.filter((e) => e.hp > 0 && e.x > -35)
@@ -1553,6 +1557,9 @@ export async function create(board, scene) {
       tapShot = tapBurst = false
     },
     tick(dt) {
+      // The first RAF can have the same timestamp as the starting tap.
+      // Keep its priority until there is a step to consume it.
+      if (dt <= 0) return false
       while (dt > 0) {
         const stepTime = Math.min(dt, 0.016)
         step(stepTime)
